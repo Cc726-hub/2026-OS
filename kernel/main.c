@@ -9,6 +9,7 @@
 #include "types.h"
 #include "uart.h"
 #include "trap.h"
+#include "proc.h"
 
 static volatile uint32 started;
 
@@ -22,7 +23,7 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
-        printf("Lab 3: supervisor traps, UART and timer interrupts.\n");
+        printf("Lab 4: first user process and system calls.\n");
         printf("OpenSBI boot hart %d, kernel=%p, dtb=%p.\n",
                (int)hartid, (void *)_entry, (void *)boot_dtb);
         printf("printf test: d=%d x=%x p=%p c=%c s=%s %%\n",
@@ -78,6 +79,11 @@ main(void)
 #if LAB3_TEST
     lab3_test_hart();
 #endif
+#endif
+
+#if !LAB2_TEST && !LAB3_TEST
+    if (hartid == boot_hart)
+        proc_make_first();
 #endif
 
     for (;;) {

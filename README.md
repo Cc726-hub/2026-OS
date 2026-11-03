@@ -1,193 +1,191 @@
-# Lab 3：中断异常初步
+# Lab 4：第一个用户态进程的诞生
 
-本实验根据课程 `lab-3.pptx`，在 Lab 2 的 OpenSBI 多核启动和 Sv39 内核页表基础上建立 S-mode 陷阱系统，实现串口中断回显与时钟中断。实现位于个人仓库的 `lab3` 分支。
+本实验在自己已完成的 Lab 3 内核上创建唯一用户进程 `proczero`，实现独立用户页表、内核上下文切换、U/S 特权级切换和最小系统调用。默认用户程序连续调用两次 `hello()`，内核各输出一行 `proczero: hello world!` 并返回 0，随后用户程序留在 U-mode 循环，继续响应时钟和串口中断。
 
-前序实验文档：[Lab 0](lab0/README.md)、[Lab 1](lab1/README.md)、[Lab 2](lab2/README.md)。本实验继续使用自己的 `kernel/` 目录，沿用课件中的 `trap_kernel_init`、`trap_kernel_inithart`、`kernel_vector`、`trap_kernel_handler`、`external_interrupt_handler`、`uart_intr` 等接口名称。
+本实验对应课程 `../ppt/lab-4.pptx`，并核对了[教师 Lab 4 分支](https://github.com/2018wzh/ecnu-oslab-2026/tree/9f8411ec255ad83273bd44bb0055cc299196b06e)的 README、用户 ABI 和汇编接口。保留个人仓库已有的 `kernel/` 布局，没有替换前三次实验的实现。平台仍为 QEMU virt + OpenSBI；未进行 VisionFive2 硬件验证。前序文档：[Lab 0](lab0/README.md)、[Lab 1](lab1/README.md)、[Lab 2](lab2/README.md)、[Lab 3](lab3/README.md)。
 
-## 完成内容
+## 规格与提交顺序
 
-- 建立直接模式的内核陷阱入口，保存并恢复全部整数寄存器，以及 `sepc`、`sstatus`。
-- 配置 QEMU virt 的 PLIC，处理 UART IRQ 10 的 claim / complete。
-- 开启 UART 接收中断，读取 FIFO 中的全部字符并回显，回车转换为换行。
-- 使用 SBI TIME 为每个 hart 设置约 100 ms 的定时事件，处理中断后安排下一次事件。
-- 使用主启动 hart 维护系统 `ticks`，每累计 10 次打印一次计时信息。
-- 保留非法指令、缺页等异常的诊断信息，输出 hart、`scause`、`sepc`、`stval` 后停止该 hart。
-- 验证多核启动、串口重复中断、每核定时器、寄存器恢复和自旋锁的中断状态恢复。
+按照课件的 Spec Coding 要求，先完成并单独提交规格，再实现代码：
+
+- [design.yaml](design.yaml)：平台、内存、机制、系统约束和本章范围。
+- [modules/](modules/)：进程、内存、用户陷阱、系统调用 ABI、构建与启动的函数前置条件、作用及后置状态。
+- [patches/lab4.yaml](patches/lab4.yaml)：本章增量与验收场景。
+
+教师当前 Lab 4 分支没有提供 YAML 文件，因此这些规格依据课件和教师的 C/汇编接口补齐。规格提交为 `2201db1`，后续实现提交独立保留，所在分支为 `lab4`。AI 辅助完成规格、代码与自动测试；文档中的结果来自本地 WSL/QEMU 实测。
 
 ## 编译与运行
 
-在装有 RISC-V GCC、QEMU 和 Python 3 的 Linux / WSL 中进入仓库：
+在现有 Ubuntu/WSL 中进入仓库：
 
 ```bash
 make
 make run
 ```
 
-Windows PowerShell 可以直接调用现有 Ubuntu：
+Windows PowerShell 可直接运行：
 
 ```powershell
 wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
 ```
 
-默认双核，支持 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。内存固定为 `128M`，与 Lab 2 的内存映射一致。退出 QEMU：按 Ctrl+A，松开后按 X。
+默认双核；可使用 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。QEMU 内存固定为 128 MiB。退出时依次按 Ctrl+A、X。
 
-启动后每个 hart 输出分页和中断初始化信息。键盘输入会立即回显，主程序使用 `wfi` 等待，无需循环轮询 UART。大约每秒出现：
+正常启动的核心输出如下，hart 编号和输出顺序可能变化：
 
 ```text
+Lab 4: first user process and system calls.
+hart 0: Sv39 enabled, satp=...; shared UART is locked.
+hart 0: trap entry ready, UART and timer interrupts enabled.
+proczero: pid=0 hart=0 entry=0x0000000000001000 user_sp=0x0000003fffffe000
+proczero: hello world!
+proczero: hello world!
 timer: ticks=10 (~1 s)
 timer: ticks=20 (~2 s)
 ```
 
-串口回显和计时信息共享控制台，按键过程中可能插入完整的计时输出。这里仅实现字符回显，尚无输入行编辑、命令解析或用户进程。
+键盘字符经 UART 中断回显，回车转换为换行。计时输出可能插入输入字符之间。`hello` 是用户通过 `ecall` 请求的内核服务，打印动作发生在内核。只有 OpenSBI 选定的主核创建并运行这个进程，从核保持内核 `wfi` 循环，继续处理本核时钟和外部中断。
 
-## 初始化顺序
+## PCB 与虚拟地址空间
 
-主核只执行一次全局初始化：
+`proc_t` 保存进程编号、运行状态、页表、堆顶、用户栈页数、用户陷阱帧、内核栈地址及内核上下文。`current[NCPU]` 记录各核当前进程，`boot_context[NCPU]` 保存切换前的启动执行流。
 
-```text
-OpenSBI -> _entry -> start -> main
-UART / printf -> pmem_init -> kvm_init -> kvm_inithart
-trap_kernel_init -> trap_kernel_inithart -> uart_intr_enable
-SBI HSM 启动从核 -> release 发布 started -> intr_on -> wfi
-```
+Sv39 本章使用低半区，`VA_MAX = 1UL << 38`，页面大小 4096 字节。用户页表实际只包含四个叶映射：
 
-从核等待 `started` 后启用自己的分页和中断：
+| 区域 | 虚拟地址范围（左闭右开） | 用户页表权限 | 说明 |
+| --- | --- | --- | --- |
+| 最低页 | `0x0000`～`0x1000` | 未映射 | 空指针访问产生页故障 |
+| 用户代码、数据、BSS | `0x1000`～`0x2000` | RWXU | `USER_ENTRY=0x1000`，与课程单页镜像约定一致 |
+| 堆预留区 | `0x2000` 起 | 未映射 | `heap_top=0x2000`，本章不分配堆页 |
+| 进程内核栈 | `0x3fffffc000`～`0x3fffffd000` | 未映射 | 仅在内核页表映射 RW，无 U |
+| 用户栈 | `0x3fffffd000`～`0x3fffffe000` | RWU | 一页，向低地址增长，不可执行 |
+| TRAPFRAME | `0x3fffffe000`～`0x3ffffff000` | RW，无 U | 独占陷阱帧页，U-mode 无法读写 |
+| TRAMPOLINE | `0x3ffffff000`～`0x4000000000` | RX，无 U | 两张页表映射到相同物理页 |
 
-```text
-OpenSBI HSM -> secondary_entry -> start -> main
-acquire 等待 started -> kvm_inithart -> trap_kernel_inithart
-intr_on -> wfi
-```
+用户初始 `sp=TRAPFRAME`，栈顶按 16 字节对齐，压栈后落到其下方的用户栈页。`KSTACK(0)=TRAPFRAME-2*PAGE_SIZE`，内核初始栈顶为 `KSTACK(0)+PAGE_SIZE`；该内核栈下方一页在内核页表中不映射，作为保护页。用户态页表不含内核 RAM、UART 或 PLIC 映射。
 
-全局初始化设置 UART 中断源的 PLIC 优先级，初始化系统计时锁。每核初始化设置自己的 `stvec`、PLIC S-mode 中断使能位与阈值、首次定时事件，以及 `sie.SEIE` 和 `sie.STIE`。最后打开 `sstatus.SIE`，保证不会在入口或共享状态尚未就绪时处理中断。
+内核栈由 `kvm_init()` 从内核池分配一次，`proc_make_first()` 只记录其虚拟地址，避免重复分配。页表和陷阱帧来自内核池，用户镜像与用户栈来自普通池，沿用 Lab 2 分配后整页清零的约定。
 
-主启动 hart 使用 OpenSBI 提供的编号，不假定其为 0。共享状态通过 release / acquire 发布，每个 hart 使用独立的 16 KiB 启动栈和自己的中断寄存器。
+## 第一个进程的创建
 
-## 陷阱进入与返回
+主核完成 Lab 3 的内存、中断初始化和从核启动后调用 `proc_make_first()`：
 
-中断是异步事件，异常由当前指令同步引起。硬件进入 S-mode 陷阱时会设置 `sepc`、`scause`、`stval`，更新 `sstatus.SPP`、`SPIE`、`SIE`，跳转到 `stvec`。硬件不会自动保存全部通用寄存器，需要入口汇编处理。
+1. 检查调用者为主核且进程尚未创建，确认嵌入镜像非空、长度不超过一页。
+2. 分配已清零的 frame 与页表，映射 trampoline RX、frame RW，均不设 U。
+3. 分配并复制单页镜像，再分配用户栈，分别映射 RWXU 和 RWU。
+4. 设置 `pid=0`、`state=RUNNING`、堆顶、栈页数、用户 PC/SP。
+5. 设置 `context.ra=enter_user`、`context.sp=内核栈顶`。
+6. 关闭中断，设置本核 `current`，通过 `arch_switch()` 保存启动上下文并切入进程的内核执行流。
 
-`kernel_vector.S` 在当前内核栈上申请 288 字节的陷阱帧，维持 C ABI 要求的 16 字节对齐：
+本章没有调度循环，启动执行流的 context 仅保存备用，正常情况下不会切回。
 
-| 字节偏移 | 内容 |
+构建先把 `user/init.c`、用户库和入口汇编链接为入口在 `0x1000` 的 `init.elf`，再由 `objcopy -O binary` 生成不含 ELF 头的 `init.bin`，由 `kernel/user_image.S` 的 `.incbin` 嵌入内核只读段。链接脚本对代码、数据及 BSS 的总占用执行单页断言，内核另外检查平坦镜像长度。BSS 不要求出现在平坦文件中，复制前清零物理页保证其初值为零。修改用户源码后，构建依赖会重建镜像并重新链接内核。
+
+## context 与 trapframe 的区别
+
+`context_t` 只保存 C ABI 的 `ra`、`sp` 和 `s0`～`s11`，共 112 字节。`arch_switch()` 在 S-mode 内切换执行流，通过恢复 `ra` 并执行 `ret` 到达 `enter_user()`，不切换页表或特权级。
+
+`user_frame_t` 保存异步陷阱需要的全部整数寄存器及返回状态，还包含进入内核所需的四个字段，共 304 字节：
+
+| 字节偏移 | 字段 |
 | --- | --- |
-| 0～255 | `x[0]`～`x[31]`，`x[2]` 保存陷入前的 `sp` |
-| 256 | `sepc` |
-| 264 | `sstatus` |
-| 272 | `stval` |
-| 280 | `scause` |
+| 0～255 | `regs.x[0]`～`regs.x[31]`，其中 x[2] 为用户 sp |
+| 256 | `regs.epc`：用户返回 PC |
+| 264 | `regs.status`：陷入时的 sstatus |
+| 272 | `kernel_satp`：内核页表寄存器值 |
+| 280 | `kernel_sp`：进程内核栈顶 |
+| 288 | `kernel_entry`：`user_trap` 的内核地址 |
+| 296 | `kernel_hart`：用于恢复内核 tp 的 hart 编号 |
 
-保存现场后把帧地址传给 `trap_kernel_handler`。处理函数要求陷阱来自 S-mode，且处理期间全局中断关闭。`scause` 最高位表示中断，其余位表示原因：5 是 S-mode 时钟中断，9 是 S-mode 外部中断。
+C 静态断言核对大小和偏移，防止结构体与汇编不一致。内核通过物理恒等映射访问 frame，用户陷阱入口通过用户页表的固定高地址 `TRAPFRAME` 访问同一物理页。
 
-返回时恢复原来的 `sepc`、`sstatus` 和整数寄存器，最后执行 `sret`。**中断返回不对 `sepc` 加 4**。硬件已记录正确的恢复地址，压缩指令也可能只有 2 字节；统一加 4 会跳过正常指令。异常是否需要重试、跳过或终止要根据原因决定，本实验的异常统一打印诊断后停止。
+## U/S 切换与系统调用
 
-当前执行流均位于内核，本章不实现 U-mode 栈切换、进程陷阱帧或嵌套中断。内核和处理函数只使用整数运算；浮点及向量上下文管理留到需要它们的执行环境中实现。
-
-## 串口中断
-
-Lab 2 已把 UART 和 PLIC 映射为内核可读写 MMIO。本章直接使用这些映射，不新增 CLINT 映射。
-
-QEMU virt 的 UART IRQ 为 10，PLIC 优先级设为 1，每核 S-mode 阈值设为 0，使该中断源可以到达全部 hart。地址计算与 [xv6 的 PLIC 实现](https://github.com/mit-pdos/xv6-riscv/blob/riscv/kernel/plic.c)一致：
-
-| 寄存器 | 地址 |
-| --- | --- |
-| UART 中断优先级 | `0x0c000000 + 10 * 4` |
-| hart 的 S-mode enable | `0x0c002080 + hart * 0x100` |
-| hart 的 S-mode threshold | `0x0c201000 + hart * 0x2000` |
-| hart 的 S-mode claim / complete | `threshold + 4` |
-
-处理路径：
+首次进入用户态经过：
 
 ```text
-键盘输入 -> UART 接收 FIFO -> PLIC -> S-mode 外部中断
-kernel_vector -> trap_kernel_handler -> external_interrupt_handler
-plic_claim -> uart_intr -> plic_complete -> 恢复现场 -> sret
+main -> proc_make_first -> arch_switch -> enter_user
+     -> arch_user_return -> 高地址 user_return -> sret -> 用户 _start
 ```
 
-`plic_claim()` 返回 0 时表示没有可领取的请求，直接返回，不写 complete。多个 hart 收到通知时，也可能已有另一个 hart 先领取请求。对于非零 IRQ，必须在处理结束后 complete，否则后续同一中断源无法正常再次通知。
+`enter_user()` 关闭中断并填写 frame 的内核字段。架构返回准备设置高地址 `user_vector` 为 `stvec`，把保存的 PC 写入 `sepc`，清除 `sstatus.SPP/SIE` 并设置 `SPIE`。高地址 `user_return` 切换至用户页表、恢复整数寄存器并 `sret`，硬件据此进入 U-mode。
 
-`uart_intr()` 循环读取接收 FIFO，直到 `uartgetc()` 返回 -1，确保本次已到达的字符全部处理。每个字符通过带锁的 `printf` 输出，避免和其他 hart 的输出竞争。只开启接收中断，发送仍然调用同步 UART 输出，不启用发送空闲中断。
+用户态发出系统调用后经过：
 
-## 时钟中断
+```text
+hello -> syscall6 -> arch_syscall6 -> ecall
+      -> 高地址 user_vector -> user_trap -> hello/未知号分支
+      -> arch_syscall_return -> enter_user -> user_return -> sret
+```
 
-QEMU virt 的时间基准为 10 MHz，本次运行的 OpenSBI 输出也确认了 `aclint-mtimer @ 10000000Hz`。这表示 `time` 每秒增加约一千万，与 CPU 指令执行频率不同。本章设定 `TIMER_INTERVAL = 1000000`，即约 100 ms。
+`user_vector` 用 `sscratch` 交换并暂存用户 a0，以固定 frame 地址保存用户寄存器、`sepc` 和 `sstatus`；读取内核字段，恢复内核 sp/tp，切换页表后跳到 C handler。用户 tp 不能当作内核 hart 编号，因此必须在调用内核代码前恢复。C handler 首先把 `stvec` 改回 `kernel_vector`，避免内核异常误入用户保存路径。
 
-`sbi_set_timer(r_time() + TIMER_INTERVAL)` 使用 TIME 扩展的 EID `0x54494d45`、FID 0。参数是绝对时间，设为未来时间会清除挂起的定时中断并安排新事件，见 [RISC-V SBI TIME 规范](https://github.com/riscv-non-isa/riscv-sbi-doc/blob/master/src/ext-time.adoc)。底层定时器由 OpenSBI 管理，内核不直接访问 `mtime` / `mtimecmp`，也不自行编写 M-mode 定时器入口。
+trampoline 必须在两张页表中具有相同的高地址映射，否则执行 `csrw satp` 后下一条指令可能立刻取指失败。两次页表切换前后均执行 `sfence.vma`，执行新镜像前使用 `fence.i`。
 
-S-mode 处理 `scause = interrupt | 5`，无需把它当成软件中断。每次处理先设定下一次绝对时间，再递增该 hart 的中断计数。只有 `boot_hart` 在 `ticks_lock` 内增加系统 `ticks`，因此四核运行不会把系统计时放大为四倍。
+本章系统调用 ABI 与教师分支一致：a7 放调用号，a0～a5 放参数，a0 放有符号返回值。共享头文件 `include/uapi/syscall.h` 只定义调用号和错误值。`SYS_HELLO=0`，无参数，打印问候并返回 0；其他调用号返回 -38。
 
-本实现按“当前时间 + 间隔”重置定时事件。长时间关闭中断会推迟处理，并且不补记已经错过的周期，所以 `ticks / 10` 是实验用近似计时，精确经过时间应读取 `time`。计时打印在释放 `ticks_lock` 后进行，缩短共享锁的持有时间。
+U-mode `ecall` 的 `scause=8`，`sepc` 指向该条固定 4 字节的指令，因此只有 `arch_syscall_return()` 将保存的 PC 增加 4。时钟和串口中断保持 PC 原值，防止跳过被打断的正常指令。系统调用处理本章保持 SIE 关闭，避免覆盖尚未保存好的返回状态。
 
-## 中断与自旋锁
-
-串口回显和时钟输出都可能在中断上下文调用 `printf`。Lab 1 的 `acquire` 会先关闭本核中断，避免同一 hart 正在持有打印锁时被中断再次申请该锁而自锁。其他 hart 仍可处理中断，通过原子操作竞争共享锁。
-
-`push_off` / `pop_off` 按 hart 记录嵌套深度。仅最后一层锁释放时恢复最外层记录的中断状态。进入处理函数时 SIE 已关闭，处理中使用锁也不会意外开启嵌套中断；原执行流的中断状态由 `sret` 恢复。
+正常构建只保存整数上下文，返回用户态时关闭 FS/VS，用户不得使用浮点或向量指令。未开启 SUM，也没有直接解引用用户指针。
 
 ## 自动测试与实测结果
 
-默认双核测试：
+默认双核 Lab 4 验收：
 
 ```bash
 make test
 ```
 
-完整验证 1、2、4、8 核：
+完整测试和前序回归：
 
 ```bash
+python3 tests/qemu_lab4.py --cpus 1 2 4 8
 python3 tests/qemu_lab3.py --cpus 1 2 4 8
+make test-lab2 CPUS=2
 ```
 
-Lab 2 回归测试：
+也可使用 `make test-lab3 CPUS=2` 运行双核 Lab 3 回归。各测试使用独立 `BUILD` 目录，日志及 `results.json` 分别保存在 `build/lab4-tests/`、`build/lab3-tests/`、`build/tests/`，不覆盖常规 `build/kernel.elf`。
 
-```bash
-make test-lab2
-```
+2026-11-03，使用现有 WSL Ubuntu、RISC-V GCC 和 QEMU 实测：Lab 4 的 **17 项**检查、Lab 3 的 **10 项**回归检查、Lab 2 双核的 **24 项**回归检查全部通过，合计 **51 项**。Lab 4 在 1、2、4、8 核下均通过正常启动和测试镜像验证；首轮实测包括非零主核（四核启动 hart 1、八核启动 hart 7、八核上下文测试 hart 2）。
 
-测试分别使用 `build/lab3-tests/` 和 `build/tests/` 下的独立构建，不覆盖正常的 `build/kernel.elf`。每个目录保存构建日志、启动日志和 `results.json`。正常编译不包含测试执行逻辑，`LAB3_TEST=1` 时才启用寄存器和锁检查。`LAB2_TEST=1` 时沿用早期异常入口，不打开新中断，以保持前序内存测试的条件。
+Lab 4 的正常构建验证唯一进程、两次问候、重复 UART 中断回显和系统计时。`LAB4_TEST=1` 时额外启用专用用户镜像与内核检查：
 
-2026-10-13，使用现有 WSL Ubuntu、RISC-V GCC 和 QEMU 8.2.2 实测，**Lab 3 的 10 项检查全部通过**：
+- 核对四个用户叶映射的权限、共享 trampoline 的物理地址、frame 的独占映射，以及内核栈保护页。
+- 验证真实 U-mode ecall 和进程内核栈，核对整数现场；用户故意给 gp/tp 设置不同值，确认内核仍使用正确的 hart 编号。
+- 用户在返回后核对全部整数寄存器（a0 应为 -38），再跨越约 1 秒的真实用户态定时中断，检查除循环用 t0/t1 外的寄存器和有效 sp。测试构建单独允许 U-mode 读取 time 来确定等待时间，正常构建不依赖该权限。
+- 验证镜像数据初值、BSS 零初始化、用户数据写入，以及两次 hello 返回值均为 0。
+- 单核测试确认串口中断实际经过用户陷阱入口；多核下 PLIC 可以由任一 hart 领取请求，另验证三批回显均可重复触发。
+- 在独立 QEMU 中尝试用户空指针写、内核内存写、trampoline/frame 读取、内核栈写及用户栈执行，核对页故障类型和 stval；另验证特权 CSR 与浮点指令触发非法指令异常。
+- 独立构建超限 BSS，确认用户链接器拒绝超过单页的程序。
 
-| 核数 | 启动、重复回显、系统计时 | 整数寄存器、嵌套锁、每核定时器、PLIC | 上下文测试主核 |
-| --- | --- | --- | --- |
-| 1 | 通过 | 通过 | hart 0 |
-| 2 | 通过 | 通过 | hart 1 |
-| 4 | 通过 | 通过 | hart 3 |
-| 8 | 通过 | 通过 | hart 0 |
+测试中的 0x7001～0x7003 仍是未知调用，返回 -38；仅条件编译的检查钩子据此核验现场和进度，不增加正常内核的系统调用服务。默认用户程序只有两次 hello 和无限循环。
 
-每种核数执行 2 项测试，另有非法指令和未映射写入两项独立异常测试。双核和四核实测主核不是 0，仍然正常启动和计时。
-
-此外，双核 Lab 2 回归测试的 24 项检查全部通过，包括正常启动、内存与分页，以及 22 项预期失败用例。本次合计 34 项 QEMU 检查通过。
-
-寄存器检查使用汇编给整数寄存器设置不同值，保留有效的 `sp`、hart 编号 `tp` 和结果指针，经过真实定时中断后核对全部 `x[0]`～`x[31]`。锁检查在持有两层锁期间等待三个定时周期，确认本核没有执行定时处理，再验证内层释放、最外层释放和原本关闭中断的状态。每个 hart 至少处理五次定时中断。串口测试分批输入三组文本，核对回显，检查同一 IRQ 完成后还能再次触发；上下文测试另检查收到一个字符且 PLIC 完整处理过该请求。
-
-双核实际输出节选：
+单核测试日志节选：
 
 ```text
-PASS hart 1: register restore, nested locks, timer=5
-PASS hart 0: register restore, nested locks, timer=5
-LAB3 TEST PASS cpus=2 ticks=6 boot_hart=1
-LAB3 UART READY
-Z
-LAB3 UART PASS received=1 external=1
+LAB4 mappings PASS: isolated user table, shared trampoline, guarded kernel stack
+proczero: pid=0 hart=0 entry=0x0000000000001000 user_sp=0x0000003fffffe000
+LAB4 ecall frame PASS: all integer registers, gp/tp and ABI args
+LAB4 user timer PASS count=5
+LAB4 user registers PASS: ecall returns -38, timer preserves context
+proczero: hello world!
+proczero: hello world!
+LAB4 TEST PASS hart=0: two hello returns are zero
+LAB4 user external PASS
 ```
-
-非法指令输出 `scause=2`，未映射的固件地址写入输出 `scause=15` 和 `stval=0x0000000080000000`，随后进入 `panic`。不同构建下 `sepc` 地址和各核输出顺序可以变化。
 
 ## 文件对应关系
 
-| 文件 | 内容 |
+| 文件 | 职责 |
 | --- | --- |
-| `kernel/kernel_vector.S` | 内核陷阱现场保存、恢复和 `sret` |
-| `kernel/trap.h`、`kernel/trap.c` | 陷阱帧、全局/每核初始化、中断分派 |
-| `kernel/plic.h`、`kernel/plic.c` | PLIC 优先级、使能、阈值、claim / complete |
-| `kernel/timer.h`、`kernel/timer.c` | 定时事件、每核统计、系统 ticks |
-| `kernel/sbi.h`、`kernel/sbi.c` | 增加 SBI TIME 调用 |
-| `kernel/uart.h`、`kernel/uart.c` | 接收中断开关和 FIFO 回显 |
-| `kernel/riscv.h`、`kernel/memlayout.h` | CSR 定义和 PLIC / 时间基准参数 |
-| `kernel/main.c` | 接入多核陷阱与定时器初始化 |
-| `kernel/lab3_test.c`、`kernel/lab3_register_test.S` | 条件编译的内核测试 |
-| `tests/qemu_lab3.py` | 自动构建、QEMU 输入、结果校验和日志 |
-| `lab2/README.md` | 归档前序实验文档 |
+| `kernel/proc.h`、`kernel/proc.c` | PCB、独立页表、首进程创建 |
+| `kernel/context.h`、`kernel/switch.S` | 内核上下文与同特权级切换 |
+| `kernel/trampoline.S` | U-mode 陷阱寄存器保存与恢复、切换页表 |
+| `kernel/user_trap.c` | 用户陷阱处理、返回准备 |
+| `kernel/syscall.h`、`kernel/syscall.c` | 系统调用寄存器适配、PC 推进、架构返回 |
+| `kernel/kvm.c`、`kernel/kernel.ld` | trampoline、内核栈映射与链接边界 |
+| `include/uapi/syscall.h`、`user/` | 共享 ABI、用户库和单页程序 |
+| `kernel/user_image.S`、`Makefile` | 平坦用户镜像构建与嵌入 |
+| `kernel/lab4_test.c`、`user/register_test.S`、`tests/qemu_lab4.py` | 条件编译检查和 QEMU 验收 |
 
-Lab 1 提供安全的多核启动、输出和锁，Lab 2 提供内存分配及设备映射，Lab 3 提供安全打断并恢复执行流的机制。这些功能为后续用户进程、系统调用和调度建立基础。
+汇编切换与 trampoline 以教师 Lab 4 提供的整数布局为基础，适配现有内核并补充页表切换屏障和链接边界检查。机制理解参考 [xv6 trampoline](https://github.com/mit-pdos/xv6-riscv/blob/riscv/kernel/trampoline.S) 和 [xv6 trap](https://github.com/mit-pdos/xv6-riscv/blob/riscv/kernel/trap.c)。

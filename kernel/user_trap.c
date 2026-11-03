@@ -1,0 +1,54 @@
+#include "printf.h"
+#include "proc.h"
+#include "riscv.h"
+#include "syscall.h"
+#include "timer.h"
+#include "trap.h"
+#include "lab4_test.h"
+#include <uapi/syscall.h>
+
+void
+user_trap(void)
+{
+    w_stvec((uint64)kernel_vector);
+    proc_t *p = myproc();
+    if (!p || intr_get() || (p->frame->regs.status & SSTATUS_SPP))
+        panic("user_trap: invalid state");
+    uint64 cause = r_scause();
+#if LAB4_TEST
+    lab4_test_trap(p, cause);
+#endif
+    if (cause == 8) {
+        syscall_args_t call = arch_syscall_decode(&p->frame->regs);
+        long result = E_NOSYS;
+        if (call.number == SYS_HELLO) {
+            printf("proczero: hello world!\n");
+            result = 0;
+        }
+        arch_syscall_return(&p->frame->regs, result);
+    } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_TIMER)) {
+        timer_interrupt_handler();
+    } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_EXTERNAL)) {
+        external_interrupt_handler();
+    } else {
+        printf("USER TRAP pid=%d hart=%d scause=%d sepc=%p stval=%p\n",
+               p->pid, (int)r_tp(), (int)cause,
+               (void *)p->frame->regs.epc, (void *)r_stval());
+        panic("unexpected user trap");
+    }
+    enter_user();
+}
+
+void
+enter_user(void)
+{
+    intr_off();
+    proc_t *p = myproc();
+    if (!p || p->state != RUNNING)
+        panic("enter_user: no running process");
+    p->frame->kernel_satp = r_satp();
+    p->frame->kernel_sp = p->kstack + PAGE_SIZE;
+    p->frame->kernel_entry = (uint64)user_trap;
+    p->frame->kernel_hart = r_tp();
+    arch_user_return(MAKE_SATP(p->pgtbl), p->frame->regs.epc);
+}

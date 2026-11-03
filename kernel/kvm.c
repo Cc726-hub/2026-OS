@@ -2,6 +2,7 @@
 #include "memlayout.h"
 #include "printf.h"
 #include "riscv.h"
+#include "proc.h"
 
 pgtbl_t kernel_pgtbl;
 
@@ -108,6 +109,9 @@ kvm_init(void)
     vm_mappages(kernel_pgtbl, begin, begin, (uint64)rodata_end - begin, PTE_R);
     begin = (uint64)rodata_end;
     vm_mappages(kernel_pgtbl, begin, begin, DRAM_END - begin, PTE_R | PTE_W);
+    vm_mappages(kernel_pgtbl, TRAMPOLINE, (uint64)trampoline, PAGE_SIZE, PTE_R | PTE_X);
+    uint64 stack_pa = (uint64)pmem_alloc(true);
+    vm_mappages(kernel_pgtbl, KSTACK(0), stack_pa, PAGE_SIZE, PTE_R | PTE_W);
 }
 
 void

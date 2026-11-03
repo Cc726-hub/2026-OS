@@ -16,7 +16,11 @@ SECTIONS
     .text : {
         KEEP(*(.text.entry))
         *(.text .text.*)
+        . = ALIGN(4096);
+        KEEP(*(.trampoline))
+        . = ALIGN(4096);
     } :text
+    ASSERT(user_return_end - trampoline <= 4096, "trampoline exceeds one page")
 
     . = ALIGN(4096);
     text_end = .;

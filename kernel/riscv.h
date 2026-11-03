@@ -4,12 +4,43 @@
 #include "types.h"
 
 #define SSTATUS_SIE      (1UL << 1)
+#define SSTATUS_SPIE     (1UL << 5)
 #define SSTATUS_SPP      (1UL << 8)
+#define SSTATUS_VS      (3UL << 9)
+#define SSTATUS_FS      (3UL << 13)
+#define SSTATUS_SUM     (1UL << 18)
 #define SIE_STIE         (1UL << 5)
 #define SIE_SEIE         (1UL << 9)
 #define SCAUSE_INTERRUPT (1UL << 63)
 #define IRQ_S_TIMER      5
 #define IRQ_S_EXTERNAL   9
+#define MAKE_SATP(root) ((8UL << 60) | ((uint64)(root) >> 12))
+
+static inline uint64 r_sepc(void)
+{
+    uint64 v;
+    __asm__ volatile("csrr %0, sepc" : "=r"(v));
+    return v;
+}
+
+static inline uint64 r_scause(void)
+{
+    uint64 v;
+    __asm__ volatile("csrr %0, scause" : "=r"(v));
+    return v;
+}
+
+static inline uint64 r_stval(void)
+{
+    uint64 v;
+    __asm__ volatile("csrr %0, stval" : "=r"(v));
+    return v;
+}
+
+static inline void w_sepc(uint64 v)
+{
+    __asm__ volatile("csrw sepc, %0" : : "r"(v) : "memory");
+}
 
 static inline uint64
 r_time(void)
