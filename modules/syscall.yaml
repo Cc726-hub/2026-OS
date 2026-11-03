@@ -1,0 +1,32 @@
+module: syscall_abi
+owns: [include/uapi/syscall.h, kernel/syscall.h, kernel/syscall.c, user/sys.h, user/syscall.c, user/arch/riscv64/syscall_arch.h]
+state: 无共享可变状态。
+rules:
+  - SYS_HELLO=0，打印 proczero: hello world! 后返回0；未知号返回 -38。
+  - 本章在 user_trap 中保留最小分支，不新增通用服务层。
+  - 用户调用不传递或解引用用户指针。
+functions:
+  arch_syscall_decode:
+    pre: frame 是有效的用户 ecall 现场。
+    effects: 读取 x[17] 调用号与 x[10] 至 x[15] 参数。
+    post: 返回独立请求值，不修改 frame。
+  arch_syscall_return:
+    pre: 仅 ecall 分支调用一次，frame.epc 指向该 ecall。
+    effects: 写结果到 x[10]，epc 增加4。
+    post: 其他用户整数寄存器不变。
+  arch_user_return:
+    pre: 当前进程 frame 内核字段准备完成，user_satp 指向该进程页表。
+    effects: 关闭中断；fence.i；设置高地址 user_vector、sepc；清 SPP/SIE/SUM/FS/VS、置 SPIE；调用高地址 user_return。
+    post: 从指定 PC 进入用户态，不返回。
+  arch_syscall6:
+    pre: U-mode，调用号和六个参数是机器字。
+    effects: 将号放 a7，参数放 a0 至 a5，执行 ecall；编译器 memory 屏障。
+    post: 返回 a0 中的有符号机器字结果。
+  syscall6:
+    pre: 与 arch_syscall6 相同。
+    effects: 委托架构 ABI 层。
+    post: 返回内核结果。
+  hello:
+    pre: 用户程序运行于 U-mode。
+    effects: 发出无参数 SYS_HELLO。
+    post: 返回0，内核输出一行问候。

@@ -1,0 +1,33 @@
+module: proc
+owns: [kernel/proc.h, kernel/proc.c, kernel/context.h, kernel/switch.S]
+state:
+  proczero: 唯一 PCB，包含 pid/state/pgtbl/heap_top/ustack_npage/frame/kstack/context。
+  current: 每 hart 当前进程指针，初始为空。
+  boot_context: 每 hart 启动执行流的 ra/sp/s0 至 s11。
+rules:
+  - pid=0，UNUSED 到 RUNNING 仅一次，禁止重复创建。
+  - USER_ENTRY=0x1000，heap_top=0x2000，ustack_npage=1。
+  - TRAMPOLINE=VA_MAX-PAGE_SIZE，TRAPFRAME=TRAMPOLINE-PAGE_SIZE，USER_STACK_TOP=TRAPFRAME。
+  - KSTACK(id)=TRAPFRAME-(id+1)*2*PAGE_SIZE；栈间留一页，当前只分配 KSTACK(0)。
+  - frame 使用内核恒等映射的物理指针；kstack 是高地址虚拟栈底。
+functions:
+  myproc:
+    pre: 当前处于 S-mode，tp 为 hart 编号，调用者关闭中断且不会迁移。
+    effects: 读取 current[tp]。
+    post: 返回本 hart 进程，未运行用户进程时为空。
+  set_current:
+    pre: 关闭中断，PCB 的所有资源和初始寄存器已经就绪。
+    effects: 设置本 hart current。
+    post: 不向其他 hart 发布半初始化 PCB。
+  proc_pgtbl_init:
+    pre: 内存初始化完成，frame_pa 是已清零的内核池页面。
+    effects: 分配根及中间页表，映射 TRAMPOLINE RX、TRAPFRAME RW，均不设 U。
+    post: 返回未激活页表；frame 的所有权仍归调用者，错误 panic。
+  proc_make_first:
+    pre: 仅主核调用一次；内存、内核页表、中断全局初始化均完成。
+    effects: 分配并清零 frame、页表、镜像页和栈页；检查嵌入镜像非空且至多一页；复制后建立映射；设置 PCB 与 PC/SP/context。
+    post: 关中断、设置 current、arch_switch 保存启动上下文并进入 enter_user；正常不返回。
+  arch_switch:
+    pre: 中断关闭；old 可写，next 完整，next.sp 有效且 16 字节对齐。
+    effects: 保存 old 的 ra/sp/s0 至 s11，然后恢复 next 中对应寄存器。
+    post: ret 到 next.ra，始终处于 S-mode，tp 和 satp 不变。

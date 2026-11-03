@@ -1,0 +1,25 @@
+module: user_trap
+owns: [kernel/user_trap.c, kernel/trampoline.S, kernel/proc.h]
+state:
+  frame: x[32] 偏移0、epc偏移256、status偏移264；kernel_satp/sp/entry/hart 偏移272/280/288/296。
+rules:
+  - frame 总长304字节；C 静态断言约束与汇编偏移一致。
+  - 进入 C handler 前恢复 tp 为 hartid，sp 为内核栈顶，satp 为内核页表。
+  - user_trap 首先把 stvec 设回 kernel_vector，再调用可能触发内核异常的代码。
+functions:
+  user_vector:
+    pre: U-mode 陷阱刚进入 S-mode；SIE关闭，用户页表生效，sscratch=TRAPFRAME。
+    effects: 交换 a0 与 sscratch，保存整数寄存器及 PC/status；加载内核字段；切内核页表并刷新 TLB。
+    post: 跳到 user_trap；frame 已完整，原用户 a0/tp/sp 均保留。
+  user_trap:
+    pre: 当前进程有效，SIE关闭，frame 中状态来自 U-mode，内核页表和内核栈有效。
+    effects: 安装 kernel_vector；ecall 解码 hello 或未知号；timer/UART 调用 Lab 3 handler；其他异常打印 pid/cause/epc/stval 并 panic。
+    post: 经 enter_user 返回用户态；ecall PC 加四一次，中断 PC 不变。
+  enter_user:
+    pre: 进程资源和返回 PC 完整，处于内核页表。
+    effects: 关闭中断；填写 frame 的内核 satp、栈顶、handler、hartid；调用 arch_user_return。
+    post: 不返回；用户 PC 和寄存器按 frame 恢复。
+  user_return:
+    pre: 从高地址 trampoline 调用，a0=TRAPFRAME，a1=用户 satp；sepc/sstatus 已准备，SIE关闭。
+    effects: 切用户页表、刷新 TLB、设置 sscratch、恢复全部整数寄存器，最后恢复 a0。
+    post: sret 进入 U-mode，sp 指向用户栈，后续陷阱重新进入 user_vector。
