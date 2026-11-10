@@ -3,10 +3,11 @@ owns: [Makefile, kernel/kernel.ld, kernel/user_image.S, kernel/main.c, user/init
 rules:
   - 用户 ELF 的入口是0x1000；代码、数据和BSS总内存占用不超过4096字节，链接器 ASSERT 验证。
   - objcopy 生成平坦 init.bin，incbin 嵌入内核只读段；构建依赖保证用户修改触发内核重链接。
-  - 默认用户程序连续两次 hello，验证返回值后在 U-mode 无限循环。
+  - 默认用户程序连续两次 hello，然后验证用户复制、brk、栈缺页和 mmap。
+  - QEMU 与 VF2 独立构建，VF2 镜像含 booti 所需的头，镜像大小包含 BSS。
   - LAB2_TEST/LAB3_TEST 时保留旧实验执行入口，不创建用户进程。
 functions:
   main:
     pre: OpenSBI 已进入 S-mode，tp 为当前 hart 编号。
-    effects: 沿用 Lab 3 初始化和从核发布；所有 hart 开启中断后，仅主核调用 proc_make_first。
+    effects: 沿用 Lab 3 初始化和从核发布。启动核先初始化 mmap 节点池，再按平台有效 hart 编号启动从核，仅启动核创建用户进程。
     post: 正常运行只有一个用户进程，其余 hart 使用 wfi；回归构建运行对应旧测试。

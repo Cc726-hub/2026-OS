@@ -1,31 +1,19 @@
 system:
   name: 2026-OS
-  goal: 在 Lab 3 内核上创建唯一用户进程 proczero，验证系统调用与用户态中断。
-  scope: Lab 4，第一个用户进程；沿用个人仓库 kernel/ 布局。
+  goal: 在 Lab 4 的首用户进程上建立通用系统调用与用户虚拟内存管理。
   references:
-    - ../ppt/lab-4.pptx
-    - https://github.com/2018wzh/ecnu-oslab-2026/tree/lab-4
-  teacher_revision: 9f8411ec255ad83273bd44bb0055cc299196b06e
+    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-5.pdf
+    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/4a0f4b72b17968d1430f32e40d8bef202ae544f4
 machine:
-  board: QEMU virt, RV64, Sv39, 1 至 8 harts，默认 2
-  firmware: OpenSBI，内核从 S-mode 启动，SBI HSM 启动从核，TIME 设置定时器
-  memory: {dram_begin: 0x80000000, dram_end: 0x88000000, kernel_entry: 0x80200000, page_size: 4096}
-  harts: 主启动 hart 创建并运行 proczero；其他 hart 仅处理内核中断，不调度用户进程。
-mechanisms:
-  paging: 内核恒等映射物理 RAM；用户页表独立，仅映射镜像、用户栈、frame、trampoline。
-  context: arch_switch 保存 ra、sp、s0 至 s11，在内核态从启动栈切到进程内核栈。
-  traps: user_vector 保存全部整数寄存器、sepc、sstatus，恢复内核栈和 tp 后切内核页表。
-  return: 高地址 user_return 切用户页表，恢复全部整数寄存器并 sret 到 U-mode。
-  interrupts: 复用 Lab 3 PLIC 与 SBI TIME；中断不推进用户 PC。
+  isa: RV64GC
+  paging: Sv39 低半区，4096 字节页，叶项设置 A/D。
+  platforms:
+    qemu: {ram_base: 0x80000000, kernel_base: 0x80200000, managed_end: 0x88000000, first_hart: 0, hart_slots: 'CPUS (1..8, default 2)', timebase_hz: 10000000}
+    vf2: {ram_base: 0x40000000, kernel_base: 0x40200000, managed_end: 0x48200000, active_harts: [1, 2, 3, 4], hart_slots: 5, timebase_hz: 4000000}
 rules:
-  - 主核编号取自 OpenSBI boot_hart，不假定为零。
-  - 初始化发布在 started 的 release/acquire 之前完成，用户进程只由主核拥有。
-  - 两张页表的 TRAMPOLINE 映射相同 VA/PA 且 RX，无 U；frame 为 RW，无 U。
-  - 最低页不映射；用户镜像 RWXU、用户栈 RWU；内核 RAM 与 MMIO 不映射进用户页表。
-  - 切换 satp 前后 sfence.vma，执行新镜像前 fence.i；不启用 SUM。
-  - 陷阱和切页表期间关闭 SIE，返回前清 SPP/SIE 并置 SPIE。
-  - 只允许整数上下文；FS/VS 保持关闭，不使用浮点与向量指令。
-  - ecall 号在 a7，参数 a0 至 a5，结果 a0；只有 arch_syscall_return 将 epc 加四。
-  - 进程内核栈分配一次，用户栈与代码来自普通池，frame 与页表来自内核池。
-  - 栈顶 16 字节对齐，页表及镜像越界、异常和分配失败保留诊断并 panic。
-non_goals: [多进程调度, fork/exit, 堆增长, 文件系统, 通用系统调用分派器, 用户指针访问, VisionFive2 移植, 浮点或向量上下文]
+  - OpenSBI 的实际启动 hart 清 BSS，记录 boot_hart，使用 HSM 启动其余有效 hart。
+  - 只有启动核进入用户进程并更新全局时钟。其他有效 hart 完成本地初始化后等待中断。
+  - VF2 通过 U-Boot booti 加载带 64 字节 Image 头的镜像，启动前通过 bdinfo 核对管理区、DTB 及固件保留区。
+  - 两平台分别构建。VF2 串口继承固件波特率，UART0 IRQ 32，32 位访问，PLIC S-context 为 2 * hart。
+  - 保持 Lab 4 的用户入口、trampoline 和 trapframe 权限及整数上下文。
+  - mmap 链记录已分配区间，以 Lab 5 分支验收约定为准。

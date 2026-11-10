@@ -1,0 +1,31 @@
+module: kernel/uvm
+layout:
+  heap: 从 USER_HEAP_BASE 到 heap_top，允许增长至 MMAP_BEGIN。
+  mmap: 从 MMAP_BEGIN 到 MMAP_END，共 16384 页。
+  stack: 从 MMAP_END 到 USER_STACK_TOP，共 4096 页，最初映射顶端一页。
+contracts:
+  user_copy:
+    pre: 调用者提供足够大的内核缓冲区，用户 VA 与长度来自用户请求。
+    effects: 按页翻译用户 VA，要求 V、U 与访问方向所需的 R/W。字符串在 NUL 处停止。
+    post: 返回 0 或 -1，后续缺页可留下已复制前缀。零长度数据复制成功，零容量字符串失败。
+  heap:
+    effects: 按字节调整堆顶，只申请或释放跨过的整页。
+    post: 成功后发布堆顶。越界或分配失败保持原堆顶与映射。
+  stack:
+    effects: load/store 缺页地址位于栈范围且在当前映射下方时，一次补齐中间所有页。
+    post: 成功后更新栈页数并重试原 PC，失败停止用户执行。
+  mmap:
+    effects: 对齐固定地址或扫描首个可用区间。按地址排序并合并相邻同权限区间。
+    post: 成功返回映射地址，失败返回 0 且保留原状态。
+  munmap:
+    effects: 先验证完整覆盖，必要时提前申请拆分节点，再修改链表和映射。
+    post: 成功返回 0。空洞、越界或资源不足返回 -1 且保留原状态。
+  node_pool:
+    effects: 256 个固定节点通过自旋锁保护的空闲链借出和归还。
+    post: 耗尽返回 NULL。分配中的节点、空闲节点与进程区间互斥。
+  page_table_copy:
+    pre: 源与目标页表独立，目标只有自己的 supervisor 特殊映射。
+    post: 成功时复制所有用户叶页及权限。失败回收新页，保留目标原有特殊映射。
+  page_table_destroy:
+    pre: 页表已离开 satp，调用者独占页表。
+    post: 递归释放所有用户页及页表页，trapframe 与 trampoline 物理页归其所有者管理。

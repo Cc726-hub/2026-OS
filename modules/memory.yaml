@@ -1,10 +1,13 @@
 module: memory
-owns: [kernel/kvm.c, kernel/mem.h, kernel/proc.h]
+owns: [kernel/pmem.c, kernel/kvm.c, kernel/mem.h, kernel/proc.h]
 state: {kernel_pgtbl: 所有 hart 共享且启动后不再修改}
 rules:
   - 沿用 Lab 2 页分配、映射和回收契约。
   - trampoline 物理页由链接器单页对齐，并包含在内核只读可执行文本区域。
   - 进程内核栈页只由 kvm_init 从内核池分配一次，不映射到用户页表。
+  - pmem_try_alloc 在池耗尽时返回空，成功返回已清零的页。
+  - vm_try_mappage 在页表内存不足时返回 false 并回收本次遍历创建的中间页表。
+  - 用户页表在内核处理期间未激活，解除映射后可回收空分支，返回用户态前刷新本地 TLB。
 functions:
   kvm_init:
     pre: 仅主核执行，分配器已初始化，kernel_pgtbl 为空。
