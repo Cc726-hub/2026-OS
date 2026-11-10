@@ -1,0 +1,16 @@
+#ifndef KERNEL_PLATFORM_H
+#define KERNEL_PLATFORM_H
+
+#ifdef VISIONFIVE2
+#define FIRST_HART 1
+#define RAM_BASE 0x40000000
+#define KERNEL_BASE 0x40200000
+#define RAM_END 0x48200000
+#else
+#define FIRST_HART 0
+#define RAM_BASE 0x80000000
+#define KERNEL_BASE 0x80200000
+#define RAM_END 0x88000000
+#endif
+
+#endif

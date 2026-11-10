@@ -6,16 +6,18 @@
 
 static alloc_region_t kern_region, user_region;
 /* One bit per RAM page catches double frees without changing page contents. */
-static uint32 free_bits[DRAM_SIZE / PAGE_SIZE / 32];
+static uint32 free_bits[(DRAM_SIZE / PAGE_SIZE + 31) / 32];
 static uint64 dtb_begin, dtb_end;
 static bool initialized;
 
+#ifndef VISIONFIVE2
 static uint32
 read_be32(const uint8 *p)
 {
     return ((uint32)p[0] << 24) | ((uint32)p[1] << 16) |
            ((uint32)p[2] << 8) | p[3];
 }
+#endif
 
 static bool
 reserved(uint64 pa)
@@ -71,6 +73,10 @@ pmem_init(void)
     if (begin < DRAM_BASE || split >= DRAM_END)
         panic("pmem_init: invalid RAM layout");
 
+#ifdef VISIONFIVE2
+    if (boot_dtb >= KERNEL_BASE && boot_dtb < DRAM_END)
+        panic("pmem_init: relocate VF2 DTB outside the managed window");
+#else
     /* QEMU puts the cold-boot DTB inside RAM. Preserve it for later labs. */
     if (boot_dtb >= DRAM_BASE && boot_dtb <= DRAM_END - 8) {
         const uint8 *dtb = (const uint8 *)boot_dtb;
@@ -83,6 +89,7 @@ pmem_init(void)
         if (dtb_begin < split && dtb_end > (uint64)_kernel_start)
             panic("pmem_init: DTB overlaps kernel pool");
     }
+#endif
     init_region(&kern_region, begin, split, "kernel pages");
     init_region(&user_region, split, DRAM_END, "user pages");
     initialized = true;
@@ -91,22 +98,33 @@ pmem_init(void)
 }
 
 void *
-pmem_alloc(bool kernel)
+pmem_try_alloc(bool kernel)
 {
     if (!initialized)
         panic("pmem_alloc: not initialized");
     alloc_region_t *region = kernel ? &kern_region : &user_region;
     acquire(&region->lk);
     page_node_t *node = region->list_head.next;
-    if (node == 0)
-        panic(kernel ? "pmem_alloc: kernel pool exhausted" :
-                       "pmem_alloc: user pool exhausted");
+    if (node == 0) {
+        release(&region->lk);
+        return 0;
+    }
     region->list_head.next = node->next;
     region->allocable--;
     set_free((uint64)node, false);
     release(&region->lk);
     memset(node, 0, PAGE_SIZE);
     return node;
+}
+
+void *
+pmem_alloc(bool kernel)
+{
+    void *page = pmem_try_alloc(kernel);
+    if (!page)
+        panic(kernel ? "pmem_alloc: kernel pool exhausted" :
+                       "pmem_alloc: user pool exhausted");
+    return page;
 }
 
 void

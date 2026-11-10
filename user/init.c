@@ -1,5 +1,9 @@
 #include "sys.h"
 
+#if !LAB4_TEST
+void user_lab5(void);
+#endif
+
 #if LAB4_TEST
 extern long user_register_test(void);
 static volatile unsigned long bss_probe[8];
@@ -32,6 +36,8 @@ user_main(void)
     if (hello() != 0) for (;;) {}
 #if LAB4_TEST
     if (syscall6(0x7003, 0, 0, 0, 0, 0, 0) != E_NOSYS) fail();
+#else
+    user_lab5();
 #endif
     for (;;) {}
 }

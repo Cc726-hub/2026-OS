@@ -1,3 +1,5 @@
+#include "platform.h"
+
 OUTPUT_ARCH(riscv)
 ENTRY(_entry)
 
@@ -9,8 +11,7 @@ PHDRS
 
 SECTIONS
 {
-    /* OpenSBI occupies the firmware area beginning at 0x80000000. */
-    . = 0x80200000;
+    . = KERNEL_BASE;
     _kernel_start = .;
 
     .text : {
@@ -56,6 +57,7 @@ SECTIONS
     . = ALIGN(4096);
     _kernel_end = .;
     kernel_end = .;
+    KERNEL_IMAGE_SIZE = ABSOLUTE(kernel_end - _kernel_start);
 
     /DISCARD/ : {
         *(.eh_frame)

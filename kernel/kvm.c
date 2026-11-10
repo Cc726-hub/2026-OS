@@ -6,25 +6,36 @@
 
 pgtbl_t kernel_pgtbl;
 
+static pte_t *
+walk(pgtbl_t root, uint64 va, unsigned level, bool alloc)
+{
+    pte_t *pte = &root[VPN(va, level)];
+    if (level == 0)
+        return pte;
+    if (*pte & PTE_V) {
+        if (*pte & (PTE_R | PTE_W | PTE_X))
+            panic("vm_getpte: unexpected huge page");
+        return walk((pgtbl_t)PTE_TO_PA(*pte), va, level - 1, alloc);
+    }
+    if (!alloc)
+        return 0;
+    pgtbl_t child = pmem_try_alloc(true);
+    if (!child)
+        return 0;
+    pte_t *leaf = walk(child, va, level - 1, true);
+    if (leaf)
+        *pte = PA_TO_PTE(child) | PTE_V;
+    else
+        pmem_free((uint64)child, true);
+    return leaf;
+}
+
 pte_t *
 vm_getpte(pgtbl_t root, uint64 va, bool alloc)
 {
-    if (root == 0 || (uint64)root % PAGE_SIZE || va >= VA_MAX)
+    if (!root || (uint64)root % PAGE_SIZE || va >= VA_MAX)
         panic("vm_getpte: invalid root or VA");
-    for (int level = 2; level > 0; level--) {
-        pte_t *pte = &root[VPN(va, level)];
-        if (*pte & PTE_V) {
-            if (*pte & (PTE_R | PTE_W | PTE_X))
-                panic("vm_getpte: unexpected huge page");
-            root = (pgtbl_t)PTE_TO_PA(*pte);
-        } else {
-            if (!alloc)
-                return 0;
-            root = pmem_alloc(true);
-            *pte = PA_TO_PTE(root) | PTE_V;
-        }
-    }
-    return &root[VPN(va, 0)];
+    return walk(root, va, 2, alloc);
 }
 
 /* Return the rounded coverage without ever adding an unchecked length. */
@@ -36,26 +47,68 @@ mapping_size(uint64 va, uint64 len)
     return PAGE_UP(len);
 }
 
+bool
+vm_try_mappage(pgtbl_t root, uint64 va, uint64 pa, uint64 perm)
+{
+    uint64 allowed = PTE_R | PTE_W | PTE_X | PTE_U | PTE_G | PTE_A | PTE_D;
+    if (va % PAGE_SIZE || pa % PAGE_SIZE || pa >= PA_MAX)
+        panic("vm_mappages: invalid page address");
+    if ((perm & ~allowed) || !(perm & (PTE_R | PTE_X)) ||
+        ((perm & PTE_W) && !(perm & PTE_R)))
+        panic("vm_mappages: invalid permissions");
+    pte_t *pte = vm_getpte(root, va, true);
+    if (!pte)
+        return false;
+    if ((*pte & PTE_V) && (!(*pte & (PTE_R | PTE_X)) || PTE_TO_PA(*pte) != pa))
+        panic("vm_mappages: remap to different PA");
+    *pte = PA_TO_PTE(pa) | perm | PTE_V | PTE_A | PTE_D;
+    return true;
+}
+
 void
 vm_mappages(pgtbl_t root, uint64 va, uint64 pa, uint64 len, uint64 perm)
 {
     uint64 size = mapping_size(va, len);
-    uint64 allowed = PTE_R | PTE_W | PTE_X | PTE_U | PTE_G | PTE_A | PTE_D;
-    if (pa % PAGE_SIZE || pa >= PA_MAX || size > PA_MAX - pa)
+    if (pa >= PA_MAX || size > PA_MAX - pa)
         panic("vm_mappages: invalid PA range");
-    if ((perm & ~allowed) || !(perm & (PTE_R | PTE_X)) ||
-        ((perm & PTE_W) && !(perm & PTE_R)))
-        panic("vm_mappages: invalid permissions");
-    for (uint64 offset = 0; offset < size; offset += PAGE_SIZE) {
-        pte_t *pte = vm_getpte(root, va + offset, true);
-        if ((*pte & PTE_V) &&
-            (!(*pte & (PTE_R | PTE_X)) || PTE_TO_PA(*pte) != pa + offset))
-            panic("vm_mappages: remap to different PA");
-        *pte = PA_TO_PTE(pa + offset) | perm | PTE_V | PTE_A | PTE_D;
-    }
+    for (uint64 offset = 0; offset < size; offset += PAGE_SIZE)
+        if (!vm_try_mappage(root, va + offset, pa + offset, perm))
+            panic("vm_mappages: kernel pool exhausted");
     /* Local TLB only. Callers must arrange remote shootdowns if shared
        active page tables are ever modified while other harts use them. */
     sfence_vma();
+}
+
+/* Visit only the branches touched by an unmap in an inactive user table. */
+static bool
+prune(pgtbl_t root, unsigned level, uint64 begin, uint64 end)
+{
+    if (level) {
+        uint64 span = 1UL << (12 + 9 * level);
+        for (uint64 va = begin; va < end;) {
+            pte_t *pte = &root[VPN(va, level)];
+            uint64 next = (va & ~(span - 1)) + span;
+            uint64 limit = next < end ? next : end;
+            if (*pte & PTE_V) {
+                pgtbl_t child = (pgtbl_t)PTE_TO_PA(*pte);
+                if (prune(child, level - 1, va, limit)) {
+                    *pte = 0;
+                    pmem_free((uint64)child, true);
+                }
+            }
+            va = limit;
+        }
+    }
+    for (unsigned i = 0; i < 512; i++)
+        if (root[i] & PTE_V)
+            return false;
+    return true;
+}
+
+void
+vm_prune_range(pgtbl_t root, uint64 begin, uint64 end)
+{
+    (void)prune(root, 2, begin, end);
 }
 
 void

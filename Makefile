@@ -7,14 +7,28 @@ OBJDUMP := $(TOOLPREFIX)objdump
 OBJCOPY := $(TOOLPREFIX)objcopy
 QEMU    ?= qemu-system-riscv64
 
-BUILD  := build
-KERNEL := $(BUILD)/kernel.elf
+PLATFORM ?= qemu
 CPUS   ?= 2
+ifeq ($(PLATFORM),qemu)
+BUILD := build
+KERNEL := $(BUILD)/kernel.elf
+HART_SLOTS := $(CPUS)
+else ifeq ($(PLATFORM),vf2)
+BUILD := target/vf2
+KERNEL := $(BUILD)/kernel/kernel-vf2.elf
+KERNEL_BIN := $(BUILD)/kernel/kernel-vf2.bin
+HART_SLOTS := 5
+PLATFORM_FLAGS := -DVISIONFIVE2
+else
+$(error PLATFORM must be qemu or vf2)
+endif
+
 LAB2_TEST ?= 0
 LAB3_TEST ?= 0
 LAB4_TEST ?= 0
+LAB5_TEST ?= 0
 TEST_CASE ?= 0
-CPPFLAGS := -include $(BUILD)/config.h -Iinclude -DUSER_IMAGE='"$(BUILD)/user/init.bin"'
+CPPFLAGS := $(PLATFORM_FLAGS) -include $(BUILD)/config.h -Iinclude -DUSER_IMAGE='"$(BUILD)/user/init.bin"'
 
 ARCHFLAGS := -march=rv64gc -mabi=lp64d -mcmodel=medany \
              -mno-relax -msmall-data-limit=0
@@ -28,7 +42,7 @@ ASFLAGS := $(ARCHFLAGS) -g \
            -ffreestanding -fno-pie -no-pie -MMD -MP
 
 LDFLAGS := $(ARCHFLAGS) -nostdlib -static -no-pie \
-           -Wl,--build-id=none,--no-relax,-T,kernel/kernel.ld \
+           -Wl,--build-id=none,--no-relax,-T,$(BUILD)/kernel.ld \
            -Wl,-Map,$(BUILD)/kernel.map
 
 C_SOURCES := kernel/start.c \
@@ -46,9 +60,12 @@ C_SOURCES := kernel/start.c \
              kernel/trap.c \
              kernel/lab3_test.c \
              kernel/proc.c \
+             kernel/uvm.c \
+             kernel/mmap.c \
              kernel/user_trap.c \
              kernel/syscall.c \
-             kernel/lab4_test.c
+             kernel/lab4_test.c \
+             kernel/lab5_test.c
 
 ASM_SOURCES := kernel/entry.S kernel/kernel_vector.S kernel/lab3_register_test.S \
                kernel/switch.S kernel/trampoline.S kernel/user_image.S
@@ -60,9 +77,9 @@ DEPS := $(OBJECTS:.o=.d)
 
 .DEFAULT_GOAL := build
 
-.PHONY: build inspect run test test-lab2 test-lab3 clean FORCE
+.PHONY: build inspect run test test-lab2 test-lab3 test-lab4 test-vf2 clean FORCE
 
-build: $(KERNEL)
+build: $(KERNEL) $(KERNEL_BIN)
 
 $(BUILD)/.dir:
 	mkdir -p $(BUILD)
@@ -71,7 +88,7 @@ $(BUILD)/.dir:
 FORCE:
 
 $(BUILD)/config.h: FORCE | $(BUILD)/.dir
-	@printf '#define NCPU %s\n#define LAB2_TEST %s\n#define LAB3_TEST %s\n#define LAB4_TEST %s\n#define TEST_CASE %s\n' '$(CPUS)' '$(LAB2_TEST)' '$(LAB3_TEST)' '$(LAB4_TEST)' '$(TEST_CASE)' > $@.tmp
+	@printf '#define NCPU %s\n#define LAB2_TEST %s\n#define LAB3_TEST %s\n#define LAB4_TEST %s\n#define LAB5_TEST %s\n#define TEST_CASE %s\n' '$(HART_SLOTS)' '$(LAB2_TEST)' '$(LAB3_TEST)' '$(LAB4_TEST)' '$(LAB5_TEST)' '$(TEST_CASE)' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
 $(BUILD)/%.o: kernel/%.c $(BUILD)/config.h | $(BUILD)/.dir
@@ -80,8 +97,8 @@ $(BUILD)/%.o: kernel/%.c $(BUILD)/config.h | $(BUILD)/.dir
 $(BUILD)/%.o: kernel/%.S $(BUILD)/config.h | $(BUILD)/.dir
 	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
 
-USER_SOURCES := user/init.c user/syscall.c user/arch/riscv64/entry.S user/register_test.S
-USER_HEADERS := user/sys.h user/arch/riscv64/syscall_arch.h include/uapi/syscall.h
+USER_SOURCES := user/init.c user/lab5.c user/syscall.c user/arch/riscv64/entry.S user/register_test.S
+USER_HEADERS := user/sys.h user/arch/riscv64/syscall_arch.h include/uapi/syscall.h include/uapi/vm.h
 
 $(BUILD)/user/init.elf: $(USER_SOURCES) $(USER_HEADERS) user/arch/riscv64/user.ld $(BUILD)/config.h
 	mkdir -p $(@D)
@@ -93,14 +110,21 @@ $(BUILD)/user/init.bin: $(BUILD)/user/init.elf
 
 $(BUILD)/user_image.o: $(BUILD)/user/init.bin
 
-$(KERNEL): $(OBJECTS) kernel/kernel.ld
+$(BUILD)/kernel.ld: kernel/kernel.ld kernel/platform.h $(BUILD)/config.h
+	$(CC) $(CPPFLAGS) -E -P -x c $< -o $@
+
+$(KERNEL): $(OBJECTS) $(BUILD)/kernel.ld
+	mkdir -p $(@D)
 	$(CC) $(LDFLAGS) $(OBJECTS) -o $@
 
-inspect: build
-	$(READELF) -h $(KERNEL)
-	$(NM) -n $(KERNEL)
-	$(OBJDUMP) -d $(KERNEL) > $(BUILD)/kernel.asm
+ifeq ($(PLATFORM),vf2)
+$(KERNEL_BIN): $(KERNEL)
+	$(OBJCOPY) -O binary $< $@
 
+run debug:
+	@echo 'PLATFORM=vf2: use U-Boot booti' >&2
+	@exit 1
+else
 run: build
 	$(QEMU) \
 		-machine virt \
@@ -109,12 +133,25 @@ run: build
 		-smp $(CPUS) \
 		-nographic \
 		-kernel $(KERNEL)
+endif
+
+inspect: build
+	$(READELF) -h $(KERNEL)
+	$(NM) -n $(KERNEL)
+	$(OBJDUMP) -d $(KERNEL) > $(BUILD)/kernel.asm
 
 clean:
 	rm -rf -- $(BUILD)
 
-test:
+test-lab4:
 	python3 tests/qemu_lab4.py --cpus $(CPUS)
+
+test:
+	python3 tests/qemu_lab5.py --cpus $(CPUS)
+
+test-vf2:
+	$(MAKE) PLATFORM=vf2 build
+	python3 tests/qemu_lab5.py --vf2
 
 test-lab3:
 	python3 tests/qemu_lab3.py --cpus $(CPUS)

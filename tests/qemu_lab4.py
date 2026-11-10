@@ -56,6 +56,9 @@ def run(cpus, testing):
             for marker in ("LAB4 mappings PASS", "LAB4 ecall frame PASS",
                            "LAB4 user registers PASS", "LAB4 user timer PASS count=5"):
                 assert marker in text, text
+        else:
+            # The default image runs the Lab 5 demo before settling in U-mode.
+            machine.until(lambda s: "LAB5 user PASS\n" in s)
         echo(machine)
         if testing and cpus == 1:
             machine.until(lambda s: "LAB4 user external PASS\n" in s)

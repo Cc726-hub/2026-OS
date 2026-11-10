@@ -22,10 +22,16 @@
 
 static uint64 received;
 
-static volatile uint8 *
+#ifdef VISIONFIVE2
+typedef uint32 uart_reg_t;
+#else
+typedef uint8 uart_reg_t;
+#endif
+
+static volatile uart_reg_t *
 uart_register(uint32 offset)
 {
-    return (volatile uint8 *)(UART0 + offset);
+    return (volatile uart_reg_t *)UART0 + offset;
 }
 
 static void
@@ -46,11 +52,13 @@ uartinit(void)
     /* Enable reception only after the trap entry and PLIC are ready. */
     uart_write(UART_IER, 0x00);
 
+#ifndef VISIONFIVE2
     /* Set the baud-rate divisor to 3, then select 8 data bits. */
     uart_write(UART_LCR, UART_LCR_BAUD_LATCH);
     uart_write(0, 0x03);
     uart_write(1, 0x00);
     uart_write(UART_LCR, UART_LCR_EIGHT_BITS);
+#endif
 
     /* Enable and clear the transmit and receive FIFOs. */
     uart_write(UART_FCR, UART_FCR_FIFO_ENABLE | UART_FCR_FIFO_CLEAR);
@@ -89,7 +97,10 @@ uart_intr(void)
     while ((c = uartgetc()) >= 0) {
         __atomic_add_fetch(&received, 1, __ATOMIC_RELAXED);
         /* printf's lock also protects echo against output from other harts. */
-        printf("%c", c == '\r' ? '\n' : c);
+        if (c == '\b' || c == 127)
+            printf("\b \b");
+        else
+            printf("%c", c == '\r' ? '\n' : c);
     }
 }
 

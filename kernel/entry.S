@@ -4,9 +4,30 @@
     .globl _entry, secondary_entry
 
 _entry:
+#ifdef VISIONFIVE2
+    .option push
+    .option norvc
+    j .Lprimary
+    nop
+    .option pop
+    .dword KERNEL_BASE - RAM_BASE
+    .dword KERNEL_IMAGE_SIZE
+    .dword 0
+    .word 2
+    .word 0
+    .dword 0
+    .dword 0x5643534952
+    .word 0x05435352
+    .word 0
+#endif
+.Lprimary:
     # OpenSBI enters S-mode with a0 = hart id and a1 = DTB address.
     csrci sstatus, 2
     csrw sie, zero
+#if FIRST_HART > 0
+    li t0, FIRST_HART
+    bltu a0, t0, .Lpark
+#endif
     li t0, NCPU
     bgeu a0, t0, .Lpark
 
@@ -29,6 +50,10 @@ secondary_entry:
     # SBI HSM passes a0 = hart id and a1 = the supplied opaque value.
     csrci sstatus, 2
     csrw sie, zero
+#if FIRST_HART > 0
+    li t0, FIRST_HART
+    bltu a0, t0, .Lpark
+#endif
     li t0, NCPU
     bgeu a0, t0, .Lpark
 

@@ -1,9 +1,10 @@
 #ifndef KERNEL_PROC_H
 #define KERNEL_PROC_H
 #include "context.h"
-#include "mem.h"
+#include "uvm.h"
 
 #define USER_ENTRY 0x1000UL
+#define USER_HEAP_BASE (USER_ENTRY + PAGE_SIZE)
 #define TRAMPOLINE (VA_MAX - PAGE_SIZE)
 #define TRAPFRAME (TRAMPOLINE - PAGE_SIZE)
 #define USER_STACK_TOP TRAPFRAME
@@ -23,12 +24,13 @@ _Static_assert(offsetof(user_frame_t, kernel_entry) == 288, "user entry offset")
 _Static_assert(offsetof(user_frame_t, kernel_hart) == 296, "user hart offset");
 _Static_assert(sizeof(user_frame_t) == 304, "user frame size");
 
-typedef enum { UNUSED, RUNNING } proc_state_t;
+typedef enum { UNUSED, RUNNING, FAULTED } proc_state_t;
 typedef struct proc {
     int pid;
     proc_state_t state;
     pgtbl_t pgtbl;
     uint64 heap_top, ustack_npage;
+    mmap_region_t *mmap;
     user_frame_t *frame;
     uint64 kstack;
     context_t context;

@@ -36,12 +36,15 @@ typedef struct {
 extern pgtbl_t kernel_pgtbl;
 extern char _kernel_start[], text_end[], rodata_end[], kernel_end[];
 void pmem_init(void);
+void *pmem_try_alloc(bool kernel);
 void *pmem_alloc(bool kernel);
 void pmem_free(uint64 pa, bool kernel);
 uint32 pmem_available(bool kernel);
 pte_t *vm_getpte(pgtbl_t root, uint64 va, bool alloc);
+bool vm_try_mappage(pgtbl_t root, uint64 va, uint64 pa, uint64 perm);
 void vm_mappages(pgtbl_t root, uint64 va, uint64 pa, uint64 len, uint64 perm);
 void vm_unmappages(pgtbl_t root, uint64 va, uint64 len, bool free_pages);
+void vm_prune_range(pgtbl_t root, uint64 begin, uint64 end);
 void vm_freewalk(pgtbl_t root);
 void vm_print(pgtbl_t root);
 void kvm_init(void);

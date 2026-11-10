@@ -1,5 +1,6 @@
 #ifndef KERNEL_PARAM_H
 #define KERNEL_PARAM_H
+#include "platform.h"
 
 #ifndef NCPU
 #define NCPU 2

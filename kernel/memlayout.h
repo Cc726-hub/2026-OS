@@ -1,18 +1,30 @@
 #ifndef KERNEL_MEMLAYOUT_H
 #define KERNEL_MEMLAYOUT_H
 
-#define DRAM_BASE 0x80000000UL
-#define DRAM_SIZE (128UL * 1024 * 1024)
-#define DRAM_END (DRAM_BASE + DRAM_SIZE)
+#include "platform.h"
+
+#define DRAM_BASE ((unsigned long)RAM_BASE)
+#define DRAM_END ((unsigned long)RAM_END)
+#define DRAM_SIZE (DRAM_END - DRAM_BASE)
 #define UART_BASE 0x10000000UL
 #define PLIC_BASE 0x0c000000UL
 #define PLIC_SIZE 0x04000000UL
-#define UART_IRQ 10
-#define PLIC_SENABLE(hart) (PLIC_BASE + 0x2080UL + (hart) * 0x100UL)
-#define PLIC_STHRESHOLD(hart) (PLIC_BASE + 0x201000UL + (hart) * 0x2000UL)
-#define PLIC_SCLAIM(hart) (PLIC_STHRESHOLD(hart) + 4)
 
-/* QEMU virt's fixed timebase is 10 MHz; this is not the CPU frequency. */
+#ifdef VISIONFIVE2
+#define UART_IRQ 32
+#define PLIC_ENABLE_WORDS 5
+/* JH7110 hart 0 has only an M-context. Harts 1–4 have M and S. */
+#define PLIC_SCONTEXT(hart) (2UL * (hart))
+#define TIMEBASE_FREQ 4000000UL
+#else
+#define UART_IRQ 10
+#define PLIC_ENABLE_WORDS 1
+#define PLIC_SCONTEXT(hart) (2UL * (hart) + 1)
 #define TIMEBASE_FREQ 10000000UL
+#endif
+
+#define PLIC_SENABLE(hart) (PLIC_BASE + 0x2000UL + PLIC_SCONTEXT(hart) * 0x80UL)
+#define PLIC_STHRESHOLD(hart) (PLIC_BASE + 0x200000UL + PLIC_SCONTEXT(hart) * 0x1000UL)
+#define PLIC_SCLAIM(hart) (PLIC_STHRESHOLD(hart) + 4)
 
 #endif

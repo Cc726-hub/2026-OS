@@ -15,9 +15,14 @@ void set_current(proc_t *p) { current[r_tp()] = p; }
 pgtbl_t
 proc_pgtbl_init(uint64 frame_pa)
 {
-    pgtbl_t root = pmem_alloc(true);
-    vm_mappages(root, TRAMPOLINE, (uint64)trampoline, PAGE_SIZE, PTE_R | PTE_X);
-    vm_mappages(root, TRAPFRAME, frame_pa, PAGE_SIZE, PTE_R | PTE_W);
+    pgtbl_t root = pmem_try_alloc(true);
+    if (!root)
+        return 0;
+    if (!vm_try_mappage(root, TRAMPOLINE, (uint64)trampoline, PTE_R | PTE_X) ||
+        !vm_try_mappage(root, TRAPFRAME, frame_pa, PTE_R | PTE_W)) {
+        uvm_destroy_pgtbl(root);
+        return 0;
+    }
     return root;
 }
 
@@ -32,18 +37,23 @@ proc_make_first(void)
 
     proc_t *p = &proczero;
     p->pid = 0;
-    p->frame = pmem_alloc(true);
+    p->frame = pmem_try_alloc(true);
+    if (!p->frame)
+        panic("proc_make_first: no trapframe page");
     p->pgtbl = proc_pgtbl_init((uint64)p->frame);
-    uint8 *image = pmem_alloc(false);
-    for (uint64 i = 0; i < size; i++)
-        image[i] = user_image_start[i];
-    vm_mappages(p->pgtbl, USER_ENTRY, (uint64)image, PAGE_SIZE,
-                PTE_R | PTE_W | PTE_X | PTE_U);
-    uint64 stack = (uint64)pmem_alloc(false);
-    vm_mappages(p->pgtbl, USER_STACK_TOP - PAGE_SIZE, stack, PAGE_SIZE,
-                PTE_R | PTE_W | PTE_U);
-    p->heap_top = USER_ENTRY + PAGE_SIZE;
+    if (!p->pgtbl ||
+        !uvm_alloc_pages(p->pgtbl, USER_ENTRY, USER_HEAP_BASE, PTE_R | PTE_W | PTE_X) ||
+        !uvm_alloc_pages(p->pgtbl, USER_STACK_TOP - PAGE_SIZE, USER_STACK_TOP, PTE_R | PTE_W)) {
+        if (p->pgtbl)
+            uvm_destroy_pgtbl(p->pgtbl);
+        pmem_free((uint64)p->frame, true);
+        panic("proc_make_first: insufficient memory");
+    }
+    if (uvm_copyout(p->pgtbl, USER_ENTRY, user_image_start, size) != 0)
+        panic("proc_make_first: image mapping");
+    p->heap_top = USER_HEAP_BASE;
     p->ustack_npage = 1;
+    p->mmap = 0;
     p->frame->regs.epc = USER_ENTRY;
     p->frame->regs.x[2] = USER_STACK_TOP;
     p->kstack = KSTACK(0);

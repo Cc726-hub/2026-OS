@@ -1,5 +1,118 @@
 #include "syscall.h"
+#include "printf.h"
 #include "riscv.h"
+#include <stdint.h>
+#include <uapi/syscall.h>
+
+static long
+sys_hello(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    (void)args;
+    printf("proczero: hello world!\n");
+    return 0;
+}
+
+enum { COPY_ITEMS = 5, PRINT_MAX = 128 };
+
+static long
+sys_copyin(proc_t *p, const uint64 *args)
+{
+    int values[COPY_ITEMS];
+    uint64 count = args[1];
+    if (count > COPY_ITEMS || uvm_copyin(p->pgtbl, values, args[0], count * sizeof(int)))
+        return -1;
+    printf("copyin:");
+    for (uint64 i = 0; i < count; i++)
+        printf(" %d", values[i]);
+    printf("\n");
+    return 0;
+}
+
+static long
+sys_copyout(proc_t *p, const uint64 *args)
+{
+    static const int values[COPY_ITEMS] = {1, 2, 3, 4, 5};
+    return uvm_copyout(p->pgtbl, args[0], values, sizeof(values)) ? -1 : COPY_ITEMS;
+}
+
+static long
+sys_print(proc_t *p, const uint64 *args)
+{
+    char buffer[PRINT_MAX];
+    if (uvm_copyin_str(p->pgtbl, buffer, args[0], sizeof(buffer)))
+        return -1;
+    printf("%s\n", buffer);
+    return 0;
+}
+
+static long
+sys_brk(proc_t *p, const uint64 *args)
+{
+    uint64 top = args[0];
+    if (!top)
+        return (long)p->heap_top;
+#if LAB5_TEST
+    uint64 old = p->heap_top;
+#endif
+    if (uvm_brk(p, top))
+        return -1;
+#if LAB5_TEST
+    printf("brk: old=%p new=%p\n", (void *)old, (void *)top);
+#endif
+    return (long)p->heap_top;
+}
+
+static uint32
+mmap_page_count(uint64 length)
+{
+    if (length > UINT32_MAX || length % PAGE_SIZE)
+        return 0;
+    return length / PAGE_SIZE;
+}
+
+static long
+sys_mmap(proc_t *p, const uint64 *args)
+{
+    uint32 npages = mmap_page_count(args[1]);
+    uint64 begin = uvm_mmap(p, args[0], npages, PTE_R | PTE_W);
+#if LAB5_TEST
+    if (begin)
+        printf("mmap: begin=%p pages=%d\n", (void *)begin, (int)npages);
+#endif
+    return (long)begin;
+}
+
+static long
+sys_munmap(proc_t *p, const uint64 *args)
+{
+    uint32 npages = mmap_page_count(args[1]);
+    int result = uvm_munmap(p, args[0], npages);
+#if LAB5_TEST
+    if (!result)
+        printf("munmap: begin=%p pages=%d\n", (void *)args[0], (int)npages);
+#endif
+    return result;
+}
+
+long
+syscall_dispatch(proc_t *p, const syscall_args_t *call)
+{
+    static long (*const handlers[])(proc_t *, const uint64 *) = {
+        [SYS_HELLO] = sys_hello,
+        [SYS_COPYIN] = sys_copyin,
+        [SYS_COPYOUT] = sys_copyout,
+        [SYS_COPYINSTR] = sys_print,
+        [SYS_BRK] = sys_brk,
+        [SYS_MMAP] = sys_mmap,
+        [SYS_MUNMAP] = sys_munmap,
+        [SYS_PRINT] = sys_print,
+    };
+    uint64 number = call->number;
+    if (number >= sizeof(handlers) / sizeof(handlers[0]) || !handlers[number])
+        return E_NOSYS;
+    return handlers[number](p, call->args);
+}
 
 syscall_args_t
 arch_syscall_decode(const user_regs_t *frame)

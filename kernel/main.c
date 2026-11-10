@@ -2,6 +2,7 @@
 #include "mem.h"
 #include "lab2_test.h"
 #include "lab3_test.h"
+#include "lab5_test.h"
 #include "param.h"
 #include "printf.h"
 #include "riscv.h"
@@ -23,7 +24,7 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
-        printf("Lab 4: first user process and system calls.\n");
+        printf("Lab 5: user virtual memory and system calls.\n");
         printf("OpenSBI boot hart %d, kernel=%p, dtb=%p.\n",
                (int)hartid, (void *)_entry, (void *)boot_dtb);
         printf("printf test: d=%d x=%x p=%p c=%c s=%s %%\n",
@@ -35,6 +36,7 @@ main(void)
 #endif
         kvm_init();
         kvm_inithart();
+        mmap_init();
 #if LAB2_TEST
         lab2_test_virtual();
 #endif
@@ -45,7 +47,7 @@ main(void)
         uart_intr_enable();
 #endif
 
-        for (uint32 cpu = 0; cpu < NCPU; cpu++) {
+        for (uint32 cpu = FIRST_HART; cpu < NCPU; cpu++) {
             if (cpu == hartid) {
                 continue;
             }
@@ -82,6 +84,11 @@ main(void)
 #endif
 
 #if !LAB2_TEST && !LAB3_TEST
+#if LAB5_TEST
+    lab5_test_pool();
+    if (hartid == boot_hart)
+        lab5_test_vm();
+#endif
     if (hartid == boot_hart)
         proc_make_first();
 #endif

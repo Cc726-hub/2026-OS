@@ -79,6 +79,12 @@ def normal(cpus):
         assert sorted(map(int, ids)) == list(range(cpus)), text
         satps = re.findall(r"Sv39 enabled, satp=(0x[0-9a-f]+)", text)
         assert len(satps) == cpus and len(set(satps)) == 1, text
+        machine.until(lambda s: "LAB5 user PASS\n" in s)
+
+        def received(marker):
+            echo = machine.data[marker:].decode(errors="replace").replace("\r", "")
+            return re.sub(r"timer: ticks=\d+ \(~\d+ s\)\n", "", echo)
+
         for payload in (b"Lab3_echo_0123456789!?", b"second_irq_ABCxyz", b"third_irq_done"):
             # Multiple requests verify that claim/complete re-enables the source.
             for begin in range(0, len(payload), 8):
@@ -86,7 +92,7 @@ def normal(cpus):
                 marker = len(machine.data)
                 machine.send(part)
                 machine.until(lambda s, part=part, marker=marker:
-                              part.decode() in machine.data[marker:].decode(errors="replace"))
+                              part.decode() in received(marker))
             machine.send(b"\r")
         text = machine.until(lambda s: "timer: ticks=10 (~1 s)\n" in s)
         assert "TRAP" not in text and "PANIC" not in text, text

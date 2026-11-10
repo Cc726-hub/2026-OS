@@ -5,7 +5,6 @@
 #include "timer.h"
 #include "trap.h"
 #include "lab4_test.h"
-#include <uapi/syscall.h>
 
 void
 user_trap(void)
@@ -20,21 +19,30 @@ user_trap(void)
 #endif
     if (cause == 8) {
         syscall_args_t call = arch_syscall_decode(&p->frame->regs);
-        long result = E_NOSYS;
-        if (call.number == SYS_HELLO) {
-            printf("proczero: hello world!\n");
-            result = 0;
-        }
+        long result = syscall_dispatch(p, &call);
         arch_syscall_return(&p->frame->regs, result);
     } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_TIMER)) {
         timer_interrupt_handler();
     } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_EXTERNAL)) {
         external_interrupt_handler();
+#if !LAB4_TEST
+    } else if ((cause == 13 || cause == 15) && uvm_ustack_grow(p, r_stval()) == 0) {
+        /* Keep the saved PC so the repaired load/store executes again. */
+        printf("stack: pages=%d fault=%p\n", (int)p->ustack_npage, (void *)r_stval());
+#endif
     } else {
         printf("USER TRAP pid=%d hart=%d scause=%d sepc=%p stval=%p\n",
                p->pid, (int)r_tp(), (int)cause,
                (void *)p->frame->regs.epc, (void *)r_stval());
+#if LAB4_TEST
         panic("unexpected user trap");
+#else
+        p->state = FAULTED;
+        set_current(0);
+        intr_on();
+        for (;;)
+            __asm__ volatile("wfi");
+#endif
     }
     enter_user();
 }

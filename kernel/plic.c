@@ -2,6 +2,7 @@
 #include "plic.h"
 #include "riscv.h"
 #include "types.h"
+#include "boot.h"
 
 void
 plic_init(void)
@@ -13,7 +14,13 @@ void
 plic_inithart(void)
 {
     uint64 hart = r_tp();
-    *(volatile uint32 *)PLIC_SENABLE(hart) = 1U << UART_IRQ;
+    volatile uint32 *enable = (volatile uint32 *)PLIC_SENABLE(hart);
+    for (unsigned i = 0; i < PLIC_ENABLE_WORDS; i++)
+        enable[i] = 0;
+#ifdef VISIONFIVE2
+    if (hart == boot_hart)
+#endif
+        enable[UART_IRQ / 32] = 1U << (UART_IRQ % 32);
     *(volatile uint32 *)PLIC_STHRESHOLD(hart) = 0;
 }
 
