@@ -1,5 +1,6 @@
 #include "sys.h"
 
+#if !LAB6
 #if !LAB4_TEST
 void user_lab5(void);
 #endif
@@ -41,3 +42,4 @@ user_main(void)
 #endif
     for (;;) {}
 }
+#endif

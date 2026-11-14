@@ -1,79 +1,47 @@
-# Lab 5 · 用户态虚拟内存与系统调用
+# Lab 6 · 进程调度与生命周期
 
-本实验在 `lab4` 的单进程内核上继续实现，沿用 `proczero`、独立用户页表、trampoline 和系统调用 ABI。实验范围以课件和教师分支的五项任务为准。[Lab 5 课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-5.pdf) · [教师 Lab 5 分支](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/4a0f4b72b17968d1430f32e40d8bef202ae544f4)
+Lab 6 基于 Lab 5 的用户页表、内存分配器和系统调用框架，实现多进程调度、进程创建与退出、条件睡眠与唤醒。[课程课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-6.pptx) · [课程指导书](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/7effc11729eaeb2231d49f0cdcf41619da5e9ca4)
 
-设计与验收约定见 [design.yaml](design.yaml)、[模块契约](modules/) 和 [Lab 5 验收](patches/lab5.yaml)。规格提交为 `929fbf8`，后续单独提交实现。AI 辅助编写代码、测试和文档。前序实验见 [Lab 0](lab0/README.md)、[Lab 1](lab1/README.md)、[Lab 2](lab2/README.md)、[Lab 3](lab3/README.md) 和 [Lab 4](lab4/README.md)。
+规格提交为 `bfaa25e`。状态转换、锁顺序和失败行为见 [进程契约](modules/proc.yaml)、[系统调用契约](modules/syscall.yaml) 和 [验收规格](patches/lab6.yaml)。前序实验记录见 [Lab 4](lab4/README.md) 和 [Lab 5](lab5/README.md)。
 
-## 编译和验收
+## 运行与验证
 
-在 WSL Ubuntu 中进入仓库，使用已有的 RISC-V 交叉工具链和 QEMU。
+在 Ubuntu/WSL 中进入仓库。
 
 ```bash
 cd /mnt/e/操作系统lab/2026-OS
-make
-make run
+make run                       # 默认双核，可使用 CPUS=1
+make test                      # 默认双核验收及首进程异常后的存活测试
+python3 tests/qemu_lab6.py --cpus 1 2 4 8
 ```
 
-默认启动两个 hart。可用 `make run CPUS=1`、`CPUS=4` 或 `CPUS=8` 切换核数。退出 QEMU 时依次按 Ctrl+A、X。启动后的主要用户态输出如下。
+在 QEMU 中依次按 Ctrl+A、X 退出。默认示例先通过 `getpid` 确认首进程 PID 为 1，再执行两次 `fork`。日志里的 `level-1!`、`level-2!` 和 `level-3!` 分别出现 1、2、4 次。各 hart 可同时输出，行的顺序随调度变化。随后示例检查父子进程的堆、栈和离散映射是否隔离，验证 `wait` 收到退出码 1234，并在子进程睡眠 30 tick 后回收它。结束时打印 `LAB6 PASS`。
 
-```text
-copyin: 1 2 3 4 5
-hello, world
-LAB5 copy PASS
-LAB5 brk PASS
-stack: pages=5 fault=...
-LAB5 stack PASS
-LAB5 mmap PASS
-LAB5 user PASS
-```
+测试构建还检查用户态及内核态时钟抢占、睡眠锁竞争、孤儿收养、用户访问异常、进程表满和物理页不足时的回滚。单核测试中的父进程在用户态或内核态忙等时，子进程只能通过时钟抢占获得执行机会。日志位于 `build/lab6-tests/`。
 
-自动验收会从实际 U-mode 发出 `ecall`，也会在内核侧检查 256 个节点的多核并发申请和回收、用户页/页表页/节点耗尽的回滚、页表复制与销毁、非法栈缺页后仍可用的 UART 和时钟。
+历史回归目标为 `make test-lab2`、`make test-lab3`、`make test-lab4`、`make test-lab5`，各自使用旧实验的构建模式和 ABI。
 
-```bash
-make test                     # 双核和非法栈访问
-python3 tests/qemu_lab5.py     # 1、2、4、8 hart 和非法栈访问
-make test-vf2                 # 交叉编译并校验 VisionFive2 镜像
-```
+## 调度与资源所有权
 
-QEMU 验收日志位于 `build/lab5-tests/`。其中测试镜像还会输出 `brk` 堆顶变化及 `mmap/munmap` 的地址和页数。历史回归目标为 `make test-lab2`、`make test-lab3` 和 `make test-lab4`。
+每个启用的 hart 循环扫描 32 个进程槽。调度器持有目标 PCB 锁时将它设为 `RUNNING`，用 `arch_switch` 切到进程的内核栈。让出 CPU、睡眠或退出时，进程在持有同一把 PCB 锁的情况下切回调度器。每个进程槽的内核栈下方有一页未映射的保护页，回收进程后该槽继续复用同一内核栈。
 
-## 系统调用与地址空间
+`fork` 深拷贝用户页、寄存器和 mmap 节点，资源齐备后才发布子进程。父进程收到子 PID，子进程的 `a0` 为 0，双方从 `ecall` 后的指令继续。`exit` 保存退出码并将进程置为 `ZOMBIE`。子进程的用户页、页表页、trapframe 和 mmap 节点由 `wait` 回收。若退出码无法复制到用户地址，父进程可以换一个有效地址重试。孤儿由 PID 1 收养。若 PID 1 自身故障，它的 `ZOMBIE` 槽保留到重启，其余进程继续运行。
 
-用户 `ecall` 陷入时由 trampoline 保存整数寄存器。内核从 trapframe 的 `a7` 和 `a0` 到 `a5` 取调用号与参数，经有界表调用处理函数，再将结果写回 `a0`。仅 `ecall` 使保存的 PC 增加 4。未知号沿用 Lab 4 的 `-38`（`E_NOSYS`）。`print` 读取最多 128 字节（含 NUL），使用内核固定格式输出。
+`wait` 用父进程地址作为睡眠通道。睡眠切换时先取得 PCB 锁，再释放保护等待条件的锁，保证子进程退出时可以找到等待者。睡眠锁使用同样的交接机制，以锁对象为通道。时钟中断在每个 hart 上重装定时器，启动核递增共享 tick 并唤醒时钟等待者。等待进程重新检查经过的 tick 数，达到请求时长才返回。
 
-| 区域 | 虚拟地址范围（左闭右开） | 管理方式 |
+## 系统调用
+
+Lab 6 使用课程分支的编号。调用号放在 `a7`，参数通过 `a0` 到 `a5` 传递，返回值写入 `a0`，未知调用返回 `-1`。用户示例可以通过 `syscall(SYS_fork)`、`syscall(SYS_wait, &status)` 等形式调用。
+
+| 编号 | 接口 | 约定 |
 | --- | --- | --- |
-| 用户镜像 | `0x1000` 到 `0x2000` | 一页 RWXU |
-| 堆 | `0x2000` 到 `MMAP_BEGIN` | `brk(0)` 查询，按字节改变堆顶，按页申请或释放 |
-| 离散映射 | `MMAP_BEGIN` 到 `MMAP_END` | 指定页对齐地址或首适应选址，成功返回起始地址，失败返回 0 |
-| 用户栈 | `MMAP_END` 到 `TRAPFRAME` | 初始一页，有效 load/store 缺页补齐到目标页，再执行原指令 |
-| trapframe / trampoline | 低半区最高两页 | Supervisor 读写 / 读执行 |
+| 1–3 | `brk`、`mmap`、`munmap` | 延续 Lab 5 的作用及返回值 |
+| 4–5 | `print_str`、`print_int` | 打印用户字符串或有符号 32 位整数 |
+| 6–7 | `getpid`、`fork` | 获取本进程 PID 或创建子进程 |
+| 8 | `wait` | 回收已退出的子进程，返回子 PID。传 0 时跳过退出码复制 |
+| 9 | `exit` | 记录 32 位退出码并终止当前进程 |
+| 10 | `sleep` | 等待指定的共享 tick 数，0 立即返回 |
 
-课件第 5 页使用空闲区链表示意分配和释放。教师 Lab 5 分支的验收契约要求链表记录**已分配**区间，本实现采用这一约定。相邻同权限区间合并，解除映射时先验证完整覆盖，再裁剪、拆分或删除节点。用户地址复制逐页检查 U 和 R/W 位，后续页面失败时允许保留已复制的前缀。
+## VisionFive2
 
-堆、栈和映射的资源不足路径回收临时数据页和页表页后返回失败。页表复制逐个遍历用户叶项，保留数据与访问权限，并给每个叶项分配独立物理页。销毁时回收用户叶页和各级页表页，trapframe 和 trampoline 由各自所有者管理。非法用户异常会记录 `scause/sepc/stval` 并将唯一进程标记为 `FAULTED`，该 hart 继续处理内核中断。
-
-## VisionFive2 上板验收
-
-```bash
-make PLATFORM=vf2
-make test-vf2
-```
-
-镜像位于 `target/vf2/kernel/kernel-vf2.bin`。ELF 入口为 `0x40200000`，以 `0x40000000` 为 DRAM 基址，管理窗口为 `[0x40200000, 0x48200000)`。使用物理 hart 编号 1–4，按 4 MHz timebase 配置约 100 ms 的时钟间隔。UART0 使用 IRQ 32、32 位寄存器，继承固件波特率。PLIC 按 JH7110 的上下文顺序配置。[JH7110 设备树](https://github.com/torvalds/linux/blob/v6.12/arch/riscv/boot/dts/starfive/jh7110.dtsi) · [StarFive 启动日志](https://github.com/starfive-tech/VisionFive2#running-on-jh7110-visionfive2-board-via-network) · [RISC-V Image 头](https://docs.kernel.org/arch/riscv/boot-image-header.html)
-
-真机加载前，通过 U-Boot 的 `bdinfo`、OpenSBI 日志和板卡匹配的 DTB 核对上述地址窗口、保留区、hart 和 timebase。确认 U-Boot 与 DTB 都在管理窗口外，然后从已经放有内核和 DTB 的分区加载。下列设备号和 DTB 地址需要按板上实际情况填写。
-
-```text
-mmc list
-part list mmc <设备号>
-setenv kernel_addr_r 0x40200000
-setenv fdt_addr_r <已核实的管理窗口外地址>
-load mmc <设备号>:<分区号> ${kernel_addr_r} kernel-vf2.bin
-load mmc <设备号>:<分区号> ${fdt_addr_r} <板卡匹配的.dtb>
-booti ${kernel_addr_r} - ${fdt_addr_r}
-```
-
-两条 `load` 均成功后再执行 `booti`，核对 U-Boot 最终传给内核的 DTB 地址。串口以 115200 8N1 记录启动过程，核对 hart 1–4 的启动行、唯一 `proczero`、`LAB5 user PASS`、UART 回显和持续计时。需要在板上同时运行内核侧验收时，构建 `make PLATFORM=vf2 LAB5_TEST=1`，再加载该镜像。[U-Boot booti](https://docs.u-boot.org/en/latest/usage/cmd/booti.html)
-
-本地完成 QEMU 实测和 VF2 镜像格式校验。VF2 实板验收待接入开发板串口后执行。
+`make test-vf2` 交叉编译并校验 ELF 入口、RISC-V Image 头和 BSS 范围。镜像位于 `target/vf2/kernel/kernel-vf2.bin`，板上加载流程见 [Lab 5 的 VisionFive2 说明](lab5/README.md#visionfive2-上板验收)。真机验收仍需接入串口，并运行同一套 Lab 6 测试。

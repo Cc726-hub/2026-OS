@@ -57,7 +57,10 @@ kernel_vector:
     csrw sstatus, t0
     ld ra, 8(sp)
     ld gp, 24(sp)
+    # A Lab 6 process can resume on another hart. Keep the running hart's tp.
+#if !LAB6
     ld tp, 32(sp)
+#endif
     ld t0, 40(sp)
     ld t1, 48(sp)
     ld t2, 56(sp)

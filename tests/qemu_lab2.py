@@ -37,7 +37,7 @@ NEGATIVE = {
 
 def build(directory, cpus, testing, case=0):
     args = ["make", "-j4", f"BUILD={directory}", f"CPUS={cpus}",
-            f"LAB2_TEST={int(testing)}", f"TEST_CASE={case}"]
+            f"LAB2_TEST={int(testing)}", "LAB6=0", f"TEST_CASE={case}"]
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"build-{case}.log").write_text(result.stdout + result.stderr)

@@ -17,7 +17,7 @@ def build(directory, cpus, testing=False, case=0):
     result = subprocess.run(
         ["make", "-j4", f"BUILD={directory}", f"CPUS={cpus}",
          "LAB2_TEST=0", "LAB3_TEST=0", f"LAB4_TEST={int(testing)}",
-         f"TEST_CASE={case}"], cwd=ROOT, capture_output=True, text=True)
+         "LAB6=0", f"TEST_CASE={case}"], cwd=ROOT, capture_output=True, text=True)
     (directory / f"build-{case}.log").write_text(result.stdout + result.stderr)
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)

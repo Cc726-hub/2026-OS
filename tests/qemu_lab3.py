@@ -16,7 +16,7 @@ def build(directory, cpus, testing=False, case=0):
     directory.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
         ["make", "-j4", f"BUILD={directory}", f"CPUS={cpus}",
-         "LAB2_TEST=0", f"LAB3_TEST={int(testing)}", f"TEST_CASE={case}"],
+         "LAB2_TEST=0", f"LAB3_TEST={int(testing)}", "LAB6=0", f"TEST_CASE={case}"],
         cwd=ROOT, capture_output=True, text=True)
     (directory / f"build-{case}.log").write_text(proc.stdout + proc.stderr)
     if proc.returncode:

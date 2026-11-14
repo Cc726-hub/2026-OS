@@ -1,9 +1,12 @@
 #include "syscall.h"
 #include "printf.h"
 #include "riscv.h"
+#include "timer.h"
+#include "lab6_test.h"
 #include <stdint.h>
 #include <uapi/syscall.h>
 
+#if !LAB6
 static long
 sys_hello(proc_t *p, const uint64 *args)
 {
@@ -35,6 +38,9 @@ sys_copyout(proc_t *p, const uint64 *args)
     static const int values[COPY_ITEMS] = {1, 2, 3, 4, 5};
     return uvm_copyout(p->pgtbl, args[0], values, sizeof(values)) ? -1 : COPY_ITEMS;
 }
+#else
+enum { PRINT_MAX = 128 };
+#endif
 
 static long
 sys_print(proc_t *p, const uint64 *args)
@@ -42,7 +48,7 @@ sys_print(proc_t *p, const uint64 *args)
     char buffer[PRINT_MAX];
     if (uvm_copyin_str(p->pgtbl, buffer, args[0], sizeof(buffer)))
         return -1;
-    printf("%s\n", buffer);
+    printf(LAB6 ? "%s" : "%s\n", buffer);
     return 0;
 }
 
@@ -95,14 +101,75 @@ sys_munmap(proc_t *p, const uint64 *args)
     return result;
 }
 
+#if LAB6
+static long
+sys_print_int(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    printf("%d", (int)args[0]);
+    return 0;
+}
+
+static long
+sys_getpid(proc_t *p, const uint64 *args)
+{
+    (void)args;
+    return p->pid;
+}
+
+static long
+sys_fork(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    (void)args;
+    return proc_fork();
+}
+
+static long
+sys_wait(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    return proc_wait(args[0]);
+}
+
+static long
+sys_exit(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    proc_exit((int)args[0]);
+}
+
+static long
+sys_sleep(proc_t *p, const uint64 *args)
+{
+    (void)p;
+    if (args[0] > UINT32_MAX)
+        return -1;
+    timer_wait(args[0]);
+    return 0;
+}
+#endif
+
 long
 syscall_dispatch(proc_t *p, const syscall_args_t *call)
 {
     static long (*const handlers[])(proc_t *, const uint64 *) = {
+#if LAB6
+        [SYS_print_int] = sys_print_int,
+        [SYS_getpid] = sys_getpid,
+        [SYS_fork] = sys_fork,
+        [SYS_wait] = sys_wait,
+        [SYS_exit] = sys_exit,
+        [SYS_sleep] = sys_sleep,
+#if LAB6_TEST
+        [SYS_LAB6_TEST] = lab6_test_syscall,
+#endif
+#else
         [SYS_HELLO] = sys_hello,
         [SYS_COPYIN] = sys_copyin,
         [SYS_COPYOUT] = sys_copyout,
         [SYS_COPYINSTR] = sys_print,
+#endif
         [SYS_BRK] = sys_brk,
         [SYS_MMAP] = sys_mmap,
         [SYS_MUNMAP] = sys_munmap,

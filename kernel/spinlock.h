@@ -16,5 +16,8 @@ int holding(struct spinlock *lock);
 
 void push_off(void);
 void pop_off(void);
+int intr_depth(void);
+int intr_saved(void);
+void intr_restore_saved(int enabled);
 
 #endif

@@ -1,6 +1,7 @@
 #include "memlayout.h"
 #include "plic.h"
 #include "printf.h"
+#include "proc.h"
 #include "riscv.h"
 #include "timer.h"
 #include "trap.h"
@@ -23,6 +24,10 @@ trap_kernel_inithart(void)
     w_stvec((uint64)kernel_vector);  /* Direct mode; entry is 4-byte aligned. */
     plic_inithart();
     timer_inithart();
+#if LAB6_TEST
+    /* Tests measure how long a U-mode busy loop has been running. */
+    __asm__ volatile("csrs scounteren, %0" : : "r"(2UL) : "memory");
+#endif
     w_sie(SIE_SEIE | SIE_STIE);
 }
 
@@ -56,6 +61,10 @@ trap_kernel_handler(struct kernel_trapframe *frame)
             return;
         case IRQ_S_TIMER:
             timer_interrupt_handler();
+#if LAB6
+            if (myproc())
+                proc_yield();
+#endif
             return;
         }
     }

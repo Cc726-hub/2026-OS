@@ -27,6 +27,8 @@ LAB2_TEST ?= 0
 LAB3_TEST ?= 0
 LAB4_TEST ?= 0
 LAB5_TEST ?= 0
+LAB6 ?= $(if $(filter 1,$(LAB2_TEST) $(LAB3_TEST) $(LAB4_TEST) $(LAB5_TEST)),0,1)
+LAB6_TEST ?= 0
 TEST_CASE ?= 0
 CPPFLAGS := $(PLATFORM_FLAGS) -include $(BUILD)/config.h -Iinclude -DUSER_IMAGE='"$(BUILD)/user/init.bin"'
 
@@ -51,6 +53,7 @@ C_SOURCES := kernel/start.c \
              kernel/uart.c \
              kernel/printf.c \
              kernel/spinlock.c \
+             kernel/sleeplock.c \
              kernel/string.c \
              kernel/pmem.c \
              kernel/kvm.c \
@@ -65,7 +68,8 @@ C_SOURCES := kernel/start.c \
              kernel/user_trap.c \
              kernel/syscall.c \
              kernel/lab4_test.c \
-             kernel/lab5_test.c
+             kernel/lab5_test.c \
+             kernel/lab6_test.c
 
 ASM_SOURCES := kernel/entry.S kernel/kernel_vector.S kernel/lab3_register_test.S \
                kernel/switch.S kernel/trampoline.S kernel/user_image.S
@@ -77,7 +81,7 @@ DEPS := $(OBJECTS:.o=.d)
 
 .DEFAULT_GOAL := build
 
-.PHONY: build inspect run test test-lab2 test-lab3 test-lab4 test-vf2 clean FORCE
+.PHONY: build inspect run test test-lab2 test-lab3 test-lab4 test-lab5 test-vf2 clean FORCE
 
 build: $(KERNEL) $(KERNEL_BIN)
 
@@ -89,6 +93,7 @@ FORCE:
 
 $(BUILD)/config.h: FORCE | $(BUILD)/.dir
 	@printf '#define NCPU %s\n#define LAB2_TEST %s\n#define LAB3_TEST %s\n#define LAB4_TEST %s\n#define LAB5_TEST %s\n#define TEST_CASE %s\n' '$(HART_SLOTS)' '$(LAB2_TEST)' '$(LAB3_TEST)' '$(LAB4_TEST)' '$(LAB5_TEST)' '$(TEST_CASE)' > $@.tmp
+	@printf '#define LAB6 %s\n#define LAB6_TEST %s\n' '$(LAB6)' '$(LAB6_TEST)' >> $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
 $(BUILD)/%.o: kernel/%.c $(BUILD)/config.h | $(BUILD)/.dir
@@ -97,7 +102,7 @@ $(BUILD)/%.o: kernel/%.c $(BUILD)/config.h | $(BUILD)/.dir
 $(BUILD)/%.o: kernel/%.S $(BUILD)/config.h | $(BUILD)/.dir
 	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
 
-USER_SOURCES := user/init.c user/lab5.c user/syscall.c user/arch/riscv64/entry.S user/register_test.S
+USER_SOURCES := user/init.c user/lab5.c user/lab6.c user/syscall.c user/arch/riscv64/entry.S user/register_test.S
 USER_HEADERS := user/sys.h user/arch/riscv64/syscall_arch.h include/uapi/syscall.h include/uapi/vm.h
 
 $(BUILD)/user/init.elf: $(USER_SOURCES) $(USER_HEADERS) user/arch/riscv64/user.ld $(BUILD)/config.h
@@ -147,6 +152,9 @@ test-lab4:
 	python3 tests/qemu_lab4.py --cpus $(CPUS)
 
 test:
+	python3 tests/qemu_lab6.py --cpus $(CPUS)
+
+test-lab5:
 	python3 tests/qemu_lab5.py --cpus $(CPUS)
 
 test-vf2:

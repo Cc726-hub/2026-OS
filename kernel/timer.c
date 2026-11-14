@@ -1,6 +1,7 @@
 #include "boot.h"
 #include "param.h"
 #include "printf.h"
+#include "proc.h"
 #include "riscv.h"
 #include "sbi.h"
 #include "spinlock.h"
@@ -36,6 +37,9 @@ timer_interrupt_handler(void)
     if (hart == boot_hart) {
         acquire(&ticks_lock);
         uint64 now = ++ticks;
+#if LAB6
+        proc_wakeup(&ticks);
+#endif
         release(&ticks_lock);
 #if !LAB3_TEST
         if (now % 10 == 0)
@@ -45,6 +49,18 @@ timer_interrupt_handler(void)
 #endif
     }
 }
+
+#if LAB6
+void
+timer_wait(uint64 duration)
+{
+    acquire(&ticks_lock);
+    uint64 start = ticks;
+    while (ticks - start < duration)
+        proc_sleep(&ticks, &ticks_lock);
+    release(&ticks_lock);
+}
+#endif
 
 uint64
 timer_ticks(void)

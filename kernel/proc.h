@@ -24,9 +24,22 @@ _Static_assert(offsetof(user_frame_t, kernel_entry) == 288, "user entry offset")
 _Static_assert(offsetof(user_frame_t, kernel_hart) == 296, "user hart offset");
 _Static_assert(sizeof(user_frame_t) == 304, "user frame size");
 
+#define N_PROC 32
+
+#if LAB6
+typedef enum { UNUSED, RUNNABLE, RUNNING, SLEEPING, ZOMBIE } proc_state_t;
+#else
 typedef enum { UNUSED, RUNNING, FAULTED } proc_state_t;
+#endif
 typedef struct proc {
     int pid;
+#if LAB6
+    struct spinlock lock;
+    char name[16];
+    struct proc *parent;
+    const void *sleep_space;
+    int exit_code;
+#endif
     proc_state_t state;
     pgtbl_t pgtbl;
     uint64 heap_top, ustack_npage;
@@ -35,9 +48,20 @@ typedef struct proc {
     uint64 kstack;
     context_t context;
 } proc_t;
-extern proc_t proczero;
 proc_t *myproc(void);
+#if LAB6
+void proc_init(void);
+void proc_scheduler(void) __attribute__((noreturn));
+void proc_yield(void);
+void proc_sleep(const void *space, struct spinlock *condition);
+void proc_wakeup(const void *space);
+int proc_fork(void);
+int proc_wait(uint64 status);
+void proc_exit(int code) __attribute__((noreturn));
+#else
+extern proc_t proczero;
 void set_current(proc_t *p);
+#endif
 pgtbl_t proc_pgtbl_init(uint64 frame_pa);
 void proc_make_first(void);
 void enter_user(void) __attribute__((noreturn));

@@ -3,6 +3,7 @@
 #include "lab2_test.h"
 #include "lab3_test.h"
 #include "lab5_test.h"
+#include "lab6_test.h"
 #include "param.h"
 #include "printf.h"
 #include "riscv.h"
@@ -24,7 +25,8 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
-        printf("Lab 5: user virtual memory and system calls.\n");
+        printf(LAB6 ? "Lab 6: process scheduling and lifecycle.\n" :
+                      "Lab 5: user virtual memory and system calls.\n");
         printf("OpenSBI boot hart %d, kernel=%p, dtb=%p.\n",
                (int)hartid, (void *)_entry, (void *)boot_dtb);
         printf("printf test: d=%d x=%x p=%p c=%c s=%s %%\n",
@@ -37,6 +39,13 @@ main(void)
         kvm_init();
         kvm_inithart();
         mmap_init();
+#if LAB6
+        proc_init();
+#if LAB6_TEST
+        lab6_test_init();
+#endif
+        proc_make_first();
+#endif
 #if LAB2_TEST
         lab2_test_virtual();
 #endif
@@ -84,6 +93,9 @@ main(void)
 #endif
 
 #if !LAB2_TEST && !LAB3_TEST
+#if LAB6
+    proc_scheduler();
+#else
 #if LAB5_TEST
     lab5_test_pool();
     if (hartid == boot_hart)
@@ -91,6 +103,7 @@ main(void)
 #endif
     if (hartid == boot_hart)
         proc_make_first();
+#endif
 #endif
 
     for (;;) {

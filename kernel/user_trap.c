@@ -19,10 +19,22 @@ user_trap(void)
 #endif
     if (cause == 8) {
         syscall_args_t call = arch_syscall_decode(&p->frame->regs);
+#if LAB6
+        /* fork copies this PC. Nested kernel interrupts use kernel_vector. */
+        p->frame->regs.epc += 4;
+        intr_on();
+        long result = syscall_dispatch(p, &call);
+        intr_off();
+        p->frame->regs.x[10] = (uint64)result;
+#else
         long result = syscall_dispatch(p, &call);
         arch_syscall_return(&p->frame->regs, result);
+#endif
     } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_TIMER)) {
         timer_interrupt_handler();
+#if LAB6
+        proc_yield();
+#endif
     } else if (cause == (SCAUSE_INTERRUPT | IRQ_S_EXTERNAL)) {
         external_interrupt_handler();
 #if !LAB4_TEST
@@ -36,6 +48,8 @@ user_trap(void)
                (void *)p->frame->regs.epc, (void *)r_stval());
 #if LAB4_TEST
         panic("unexpected user trap");
+#elif LAB6
+        proc_exit(-1);
 #else
         p->state = FAULTED;
         set_current(0);
