@@ -6,6 +6,7 @@ rules:
   - frame 总长304字节；C 静态断言约束与汇编偏移一致。
   - 进入 C handler 前恢复 tp 为 hartid，sp 为内核栈顶，satp 为内核页表。
   - user_trap 首先把 stvec 设回 kernel_vector，再调用可能触发内核异常的代码。
+  - 内核态时钟中断可触发调度。kernel_vector 从栈恢复 sepc 和 sstatus，并保留当前 hart 的 tp。
 functions:
   user_vector:
     pre: U-mode 陷阱刚进入 S-mode；SIE关闭，用户页表生效，sscratch=TRAPFRAME。
@@ -13,8 +14,8 @@ functions:
     post: 跳到 user_trap；frame 已完整，原用户 a0/tp/sp 均保留。
   user_trap:
     pre: 当前进程有效，SIE关闭，frame 中状态来自 U-mode，内核页表和内核栈有效。
-    effects: 安装 kernel_vector，分发 ecall 和 timer/UART 中断。尝试修复合法的 load/store 栈缺页。
-    post: ecall PC 加四一次，中断与栈缺页 PC 不变。无法修复时记录异常、停止当前进程并继续处理 S-mode 中断。
+    effects: 安装 kernel_vector，推进 ecall 的 PC 后开中断并分发。timer 重装后让出 CPU，UART 沿用原处理路径，栈缺页按原机制补页。
+    post: ecall PC 加四一次，fork 的子进程继承推进后的 PC。中断与栈缺页 PC 不变。无法修复时进程以 -1 退出。
   enter_user:
     pre: 进程资源和返回 PC 完整，处于内核页表。
     effects: 关闭中断；填写 frame 的内核 satp、栈顶、handler、hartid；调用 arch_user_return。

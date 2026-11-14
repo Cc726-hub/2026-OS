@@ -1,0 +1,7 @@
+module: sleep-timer
+owns: [kernel/sleeplock.c, kernel/sleeplock.h, kernel/timer.c]
+rules:
+  - 定时器在每个 hart 上重装，启动核在 ticks_lock 下更新共享计数并唤醒等待者。
+  - timer_wait 以 ticks 为通道睡眠，受 ticks_lock 保护，唤醒后以无符号差值重查经过的 tick。
+  - 睡眠锁以自身地址为通道，用内部自旋锁保护持有者 PID，零表示空闲。
+  - 睡眠锁竞争者循环检查条件。当前进程持有锁时才能释放，释放后唤醒同通道等待者。

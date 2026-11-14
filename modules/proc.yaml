@@ -1,33 +1,33 @@
 module: proc
 owns: [kernel/proc.h, kernel/proc.c, kernel/context.h, kernel/switch.S]
 state:
-  proczero: 唯一 PCB，包含 pid/state/pgtbl/heap_top/ustack_npage/mmap/frame/kstack/context。
-  current: 每 hart 当前进程指针，初始为空。
-  boot_context: 每 hart 启动执行流的 ra/sp/s0 至 s11。
+  proc_list: 32 个固定进程槽，每个槽有独立 PCB 锁、内核栈及保护页。
+  cpus: 各 hart 的当前进程指针和调度器上下文，进入调度器时当前进程为空。
+  proczero: PID 1，创建时就绪，负责收养孤儿。自身终止时保留 ZOMBIE。
 rules:
-  - pid=0，仅允许创建一次。无法处理的用户异常将 RUNNING 改为 FAULTED。
-  - USER_ENTRY=0x1000，初始 heap_top=0x2000，ustack_npage=1，mmap 为空。
-  - TRAMPOLINE=VA_MAX-PAGE_SIZE，TRAPFRAME=TRAMPOLINE-PAGE_SIZE，USER_STACK_TOP=TRAPFRAME。
-  - KSTACK(id)=TRAPFRAME-(id+1)*2*PAGE_SIZE；栈间留一页，当前只分配 KSTACK(0)。
-  - frame 使用内核恒等映射的物理指针；kstack 是高地址虚拟栈底。
+  - wait_lock 保护所有 parent 关系及等待条件，先于任何 PCB 锁取得。
+  - PCB 锁保护状态转换、退出码和睡眠通道，跨上下文切换交给调度器或进程。
+  - 每个进程在进入 RUNNING 后独占用户页表与内存元数据。其它 hart 仅在 ZOMBIE 后回收。
 functions:
-  myproc:
-    pre: 当前处于 S-mode，tp 为 hart 编号，调用者关闭中断且不会迁移。
-    effects: 读取 current[tp]。
-    post: 返回本 hart 进程，未运行用户进程时为空。
-  set_current:
-    pre: 关闭中断，参数为空或指向资源和初始寄存器已经就绪的 PCB。
-    effects: 设置本 hart current。
-    post: 不向其他 hart 发布半初始化 PCB。
-  proc_pgtbl_init:
-    pre: 内存初始化完成，frame_pa 是已清零的内核池页面。
-    effects: 分配根及中间页表，映射 TRAMPOLINE RX、TRAPFRAME RW，均不设 U。
-    post: 返回未激活页表；资源不足回收临时页表并返回空，frame 仍归调用者。
-  proc_make_first:
-    pre: 仅主核调用一次；内存、内核页表、中断全局初始化均完成。
-    effects: 分配并清零 frame、页表、镜像页和栈页，映射后复制单页镜像并设置 PCB。启动资源不足时回收已取得的用户资源并报告失败。
-    post: 关中断、设置 current、arch_switch 保存启动上下文并进入 enter_user；正常不返回。
-  arch_switch:
-    pre: 中断关闭；old 可写，next 完整，next.sp 有效且 16 字节对齐。
-    effects: 保存 old 的 ra/sp/s0 至 s11，然后恢复 next 中对应寄存器。
-    post: ret 到 next.ra，始终处于 S-mode，tp 和 satp 不变。
+  proc_alloc:
+    pre: 进程表及页分配器已经初始化。
+    effects: 锁住可用槽，分配单调递增的 PID、独立 trapframe 及页表，准备首次上下文。
+    post: 成功时持 PCB 锁返回保留槽。资源不足释放临时资源后返回空。
+  proc_fork:
+    pre: 当前进程的 ecall PC 已推进。
+    effects: 深拷贝用户页和 mmap 节点，复制用户寄存器后将子进程 a0 设为 0。
+    post: 所有资源就绪才关联父进程并发布 RUNNABLE，失败返回 -1。
+  proc_sched:
+    pre: 当前进程已改为非 RUNNING，仅持自身 PCB 锁，SIE 关闭。
+    effects: 将执行流切回本 hart 的调度器。
+    post: 再次运行时持 PCB 锁，并恢复当前 hart 的中断使能记账。
+  proc_sleep:
+    pre: 当前进程仅持条件锁，调用者已检查等待条件。
+    effects: 持 PCB 锁后释放条件锁，记录通道并进入 SLEEPING。
+    post: 唤醒并获调度后清除通道，释放 PCB 锁并重新持有条件锁。
+  proc_exit:
+    effects: 在 wait_lock 下转交孤儿并唤醒父进程，持 PCB 锁提交 ZOMBIE 和退出码并切回调度器。
+    post: 当前进程终止，等待父进程回收。
+  proc_wait:
+    effects: 在 wait_lock 下扫描子进程。子进程尚未退出时在自己的通道睡眠。
+    post: 先尝试向用户复制退出码，再回收子进程并返回 PID。复制失败保留 ZOMBIE 供重试。

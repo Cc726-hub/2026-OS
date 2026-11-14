@@ -4,12 +4,12 @@ state: {kernel_pgtbl: 所有 hart 共享且启动后不再修改}
 rules:
   - 沿用 Lab 2 页分配、映射和回收契约。
   - trampoline 物理页由链接器单页对齐，并包含在内核只读可执行文本区域。
-  - 进程内核栈页只由 kvm_init 从内核池分配一次，不映射到用户页表。
+  - kvm_init 为每个进程槽分配一页内核栈。解除进程资源后，该槽复用栈页及其保护页布局。
   - pmem_try_alloc 在池耗尽时返回空，成功返回已清零的页。
   - vm_try_mappage 在页表内存不足时返回 false 并回收本次遍历创建的中间页表。
   - 用户页表在内核处理期间未激活，解除映射后可回收空分支，返回用户态前刷新本地 TLB。
 functions:
   kvm_init:
     pre: 仅主核执行，分配器已初始化，kernel_pgtbl 为空。
-    effects: 保留 RAM/MMIO 映射，增加 TRAMPOLINE RX 和 KSTACK(0) RW 映射。
-    post: 页表供各 hart 启用；KSTACK(0) 下方保护页保持未映射，无远程 TLB 修改。
+    effects: 保留 RAM/MMIO 映射，增加 TRAMPOLINE RX 和每个进程槽的 KSTACK RW 映射。
+    post: 页表供各 hart 启用。内核栈下方保护页保持未映射，无远程 TLB 修改。

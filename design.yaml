@@ -1,9 +1,9 @@
 system:
   name: 2026-OS
-  goal: 在 Lab 4 的首用户进程上建立通用系统调用与用户虚拟内存管理。
+  goal: 在 Lab 5 用户虚拟内存基础上支持可抢占的多进程调度和完整进程生命周期。
   references:
-    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-5.pdf
-    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/4a0f4b72b17968d1430f32e40d8bef202ae544f4
+    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-6.pptx
+    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/7effc11729eaeb2231d49f0cdcf41619da5e9ca4
 machine:
   isa: RV64GC
   paging: Sv39 低半区，4096 字节页，叶项设置 A/D。
@@ -12,8 +12,10 @@ machine:
     vf2: {ram_base: 0x40000000, kernel_base: 0x40200000, managed_end: 0x48200000, active_harts: [1, 2, 3, 4], hart_slots: 5, timebase_hz: 4000000}
 rules:
   - OpenSBI 的实际启动 hart 清 BSS，记录 boot_hart，使用 HSM 启动其余有效 hart。
-  - 只有启动核进入用户进程并更新全局时钟。其他有效 hart 完成本地初始化后等待中断。
+  - 启动核初始化首进程并更新全局时钟。所有有效 hart 完成本地初始化后进入调度器。
   - VF2 通过 U-Boot booti 加载带 64 字节 Image 头的镜像，启动前通过 bdinfo 核对管理区、DTB 及固件保留区。
   - 两平台分别构建。VF2 串口继承固件波特率，UART0 IRQ 32，32 位访问，PLIC S-context 为 2 * hart。
   - 保持 Lab 4 的用户入口、trampoline 和 trapframe 权限及整数上下文。
   - mmap 链记录已分配区间，以 Lab 5 分支验收约定为准。
+  - 默认运行 Lab 6 及其系统调用 ABI。历史测试以 LAB6=0 构建。
+  - 首进程退出或故障时保留 ZOMBIE 槽，其他进程继续调度。

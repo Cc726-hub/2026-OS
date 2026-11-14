@@ -1,0 +1,29 @@
+lab: 6
+base: lab5
+reference: https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/7effc11729eaeb2231d49f0cdcf41619da5e9ca4
+process:
+  slots: 32
+  first_pid: 1
+  states: [UNUSED, RUNNABLE, RUNNING, SLEEPING, ZOMBIE]
+  guards: 每个进程槽拥有内核栈，栈下保护页保持未映射。
+  scheduling: 每个启用的 hart 循环扫描，就绪进程独占其运行上下文。
+  locking: wait_lock 保护进程亲缘与等待条件。嵌套时先取得 wait_lock，再取得 PCB 锁。
+  context_switch: 调度器与进程跨 arch_switch 交接 PCB 锁。切回后恢复当前 hart 的中断记账。
+  fork: 复制用户寄存器、页表和 mmap 元数据。父进程得到子 PID，子进程从 ecall 后返回 0。失败回收临时资源。
+  exit: 发布退出码和 ZOMBIE，唤醒父进程并将子进程交给首进程。首进程终止后保留其 PCB。
+  wait: 无子进程返回 -1。成功返回子 PID，非空用户指针接收退出码。复制失败保留僵尸资源供重试。
+  sleep: 在 PCB 锁保护下释放条件锁并睡眠，恢复后先释放 PCB 锁再取回条件锁。
+  preemption: 用户和可抢占内核上下文在时钟中断后让出 CPU。
+  timer: 启动核增加共享 tick 并唤醒等待者，以无符号差值检查睡眠时长。
+  sleeplock: 通过内部自旋锁保护持有者和睡眠条件，仅进程上下文可获取。
+abi:
+  number: a7
+  arguments: [a0, a1, a2, a3, a4, a5]
+  result: a0
+  unknown: -1
+  numbers: {brk: 1, mmap: 2, munmap: 3, print_str: 4, print_int: 5, getpid: 6, fork: 7, wait: 8, exit: 9, sleep: 10}
+acceptance:
+  - QEMU 单核与双核运行首进程，连续 fork 两次显示 1/2/4 个进程。
+  - 验证用户数据隔离、退出码、非法 wait 地址重试、孤儿收养、进程槽及内存回收。
+  - 验证用户及内核态时间片抢占、30 tick 睡眠和睡眠锁阻塞唤醒。
+  - 验证进程槽或内存资源不足返回失败，用户陷阱仅终止对应进程。

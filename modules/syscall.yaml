@@ -3,8 +3,8 @@ abi:
   number: a7
   arguments: [a0, a1, a2, a3, a4, a5]
   result: a0
-  unknown: -38
-numbers: {hello: 0, copyin: 1, copyout: 2, copyinstr: 3, brk: 4, mmap: 5, munmap: 6, print: 7}
+  unknown: -1
+numbers: {brk: 1, mmap: 2, munmap: 3, print_str: 4, print_int: 5, getpid: 6, fork: 7, wait: 8, exit: 9, sleep: 10}
 rules:
   - 从 trapframe 解码后通过有界表分发。仅 ecall 令保存的 PC 加四。
   - 用户指针经 UVM 访问，打印服务使用固定格式字符串。
@@ -12,4 +12,7 @@ rules:
   - brk(0) 查询堆顶，其余有效 brk 返回新堆顶。失败返回 -1。
   - mmap 长度非零且按页对齐。成功返回地址，失败返回 0。
   - munmap 和字符串服务成功返回 0，失败返回 -1。
-  - copyin、copyout、copyinstr 是课程的验证调用。copyout 成功返回数组元素数。
+  - print_str 最多复制 128 字节（含 NUL），按字符串输出。print_int 输出参数低 32 位的有符号值。
+  - fork 失败返回 -1，父进程成功时返回子 PID，子进程返回 0。exit 将参数低 32 位作为退出码。
+  - wait 接受空指针或有效的用户 int 指针，成功返回子 PID。无子进程或复制失败返回 -1。
+  - sleep 接受 0 至 UINT32_MAX 个 tick，等待完成返回 0，超范围返回 -1。
