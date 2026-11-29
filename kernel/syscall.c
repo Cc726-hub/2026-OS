@@ -1,4 +1,5 @@
 #include "syscall.h"
+#include "disk.h"
 #include "printf.h"
 #include "riscv.h"
 #include "timer.h"
@@ -150,6 +151,28 @@ sys_sleep(proc_t *p, const uint64 *args)
 }
 #endif
 
+#if LAB7
+static long
+disk_syscall(proc_t *p, const syscall_args_t *call)
+{
+    const uint64 *args = call->args;
+    switch (call->number) {
+    case SYS_alloc_block: return bitmap_alloc_block();
+    case SYS_free_block: return bitmap_free_block(args[0]);
+    case SYS_alloc_inode: return bitmap_alloc_inode();
+    case SYS_free_inode: return bitmap_free_inode(args[0]);
+    case SYS_show_bitmap: return fs_show_bitmap(args[0]);
+    case SYS_get_block: return fs_get_block(p, args[0]);
+    case SYS_read_block: return fs_read_block(p, args[0], args[1]);
+    case SYS_write_block: return fs_write_block(p, args[0], args[1]);
+    case SYS_put_block: return fs_put_block(p, args[0]);
+    case SYS_show_buffer: return fs_show_buffers();
+    case SYS_flush_buffer: return fs_flush_buffers(args[0]);
+    default: return E_NOSYS;
+    }
+}
+#endif
+
 long
 syscall_dispatch(proc_t *p, const syscall_args_t *call)
 {
@@ -176,6 +199,10 @@ syscall_dispatch(proc_t *p, const syscall_args_t *call)
         [SYS_PRINT] = sys_print,
     };
     uint64 number = call->number;
+#if LAB7
+    if (number >= SYS_alloc_block && number <= SYS_flush_buffer)
+        return disk_syscall(p, call);
+#endif
     if (number >= sizeof(handlers) / sizeof(handlers[0]) || !handlers[number])
         return E_NOSYS;
     return handlers[number](p, call->args);

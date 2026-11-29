@@ -48,4 +48,20 @@ sleeplock_release(sleeplock_t *lock)
     proc_wakeup(lock);
     release(&lock->lock);
 }
+
+#if LAB7
+bool
+sleeplock_try_acquire(sleeplock_t *lock)
+{
+    proc_t *p = myproc();
+    if (!p || intr_depth())
+        panic("sleeplock_try_acquire: invalid context");
+    acquire(&lock->lock);
+    bool available = !lock->owner_pid;
+    if (available)
+        lock->owner_pid = p->pid;
+    release(&lock->lock);
+    return available;
+}
+#endif
 #endif

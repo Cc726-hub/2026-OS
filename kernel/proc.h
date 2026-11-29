@@ -45,6 +45,9 @@ typedef struct proc {
     uint64 heap_top, ustack_npage;
     mmap_region_t *mmap;
     user_frame_t *frame;
+#if LAB7
+    struct buffer *disk_buffers;
+#endif
     uint64 kstack;
     context_t context;
 } proc_t;

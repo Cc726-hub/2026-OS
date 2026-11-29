@@ -33,6 +33,10 @@ walk(pgtbl_t root, uint64 va, unsigned level, bool alloc)
 pte_t *
 vm_getpte(pgtbl_t root, uint64 va, bool alloc)
 {
+#if LAB7
+    if (!root && !alloc)
+        root = kernel_pgtbl;
+#endif
     if (!root || (uint64)root % PAGE_SIZE || va >= VA_MAX)
         panic("vm_getpte: invalid root or VA");
     return walk(root, va, 2, alloc);
@@ -156,6 +160,9 @@ kvm_init(void)
     kernel_pgtbl = pmem_alloc(true);
     vm_mappages(kernel_pgtbl, UART_BASE, UART_BASE, PAGE_SIZE, PTE_R | PTE_W);
     vm_mappages(kernel_pgtbl, PLIC_BASE, PLIC_BASE, PLIC_SIZE, PTE_R | PTE_W);
+#if LAB7
+    vm_mappages(kernel_pgtbl, DISK_BASE, DISK_BASE, PAGE_SIZE, PTE_R | PTE_W);
+#endif
     uint64 begin = (uint64)_kernel_start;
     vm_mappages(kernel_pgtbl, begin, begin, (uint64)text_end - begin, PTE_R | PTE_X);
     begin = (uint64)text_end;

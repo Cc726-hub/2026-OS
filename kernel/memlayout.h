@@ -12,12 +12,16 @@
 
 #ifdef VISIONFIVE2
 #define UART_IRQ 32
+#define DISK_BASE 0x16020000UL
+#define DISK_IRQ 75
 #define PLIC_ENABLE_WORDS 5
 /* JH7110 hart 0 has only an M-context. Harts 1–4 have M and S. */
 #define PLIC_SCONTEXT(hart) (2UL * (hart))
 #define TIMEBASE_FREQ 4000000UL
 #else
 #define UART_IRQ 10
+#define DISK_BASE 0x10001000UL
+#define DISK_IRQ 1
 #define PLIC_ENABLE_WORDS 1
 #define PLIC_SCONTEXT(hart) (2UL * (hart) + 1)
 #define TIMEBASE_FREQ 10000000UL

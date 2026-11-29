@@ -12,6 +12,9 @@ typedef struct {
 
 void sleeplock_init(sleeplock_t *lock, const char *name);
 bool sleeplock_holding(sleeplock_t *lock);
+#if LAB7
+bool sleeplock_try_acquire(sleeplock_t *lock);
+#endif
 void sleeplock_acquire(sleeplock_t *lock);
 void sleeplock_release(sleeplock_t *lock);
 

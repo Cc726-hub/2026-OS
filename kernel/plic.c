@@ -8,6 +8,9 @@ void
 plic_init(void)
 {
     *(volatile uint32 *)(PLIC_BASE + UART_IRQ * 4) = 1;
+#if LAB7
+    *(volatile uint32 *)(PLIC_BASE + DISK_IRQ * 4) = 1;
+#endif
 }
 
 void
@@ -21,6 +24,12 @@ plic_inithart(void)
     if (hart == boot_hart)
 #endif
         enable[UART_IRQ / 32] = 1U << (UART_IRQ % 32);
+#if LAB7
+#ifdef VISIONFIVE2
+    if (hart == boot_hart)
+#endif
+        enable[DISK_IRQ / 32] |= 1U << (DISK_IRQ % 32);
+#endif
     *(volatile uint32 *)PLIC_STHRESHOLD(hart) = 0;
 }
 

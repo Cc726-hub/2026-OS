@@ -1,4 +1,5 @@
 #include "boot.h"
+#include "disk.h"
 #include "mem.h"
 #include "lab2_test.h"
 #include "lab3_test.h"
@@ -25,8 +26,12 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
+#if LAB7
+        printf("Lab 7: disk management.\n");
+#else
         printf(LAB6 ? "Lab 6: process scheduling and lifecycle.\n" :
                       "Lab 5: user virtual memory and system calls.\n");
+#endif
         printf("OpenSBI boot hart %d, kernel=%p, dtb=%p.\n",
                (int)hartid, (void *)_entry, (void *)boot_dtb);
         printf("printf test: d=%d x=%x p=%p c=%c s=%s %%\n",
@@ -38,6 +43,9 @@ main(void)
 #endif
         kvm_init();
         kvm_inithart();
+#if LAB7
+        disk_init();
+#endif
         mmap_init();
 #if LAB6
         proc_init();

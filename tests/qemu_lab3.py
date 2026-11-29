@@ -25,12 +25,13 @@ def build(directory, cpus, testing=False, case=0):
 
 
 class Machine:
-    def __init__(self, elf, cpus, log):
+    def __init__(self, elf, cpus, log, qemu_args=()):
         self.log = log
         self.data = b""
         self.proc = subprocess.Popen(
             ["qemu-system-riscv64", "-machine", "virt", "-bios", "default",
-             "-m", "128M", "-smp", str(cpus), "-nographic", "-kernel", str(elf)],
+             "-m", "128M", "-smp", str(cpus), "-nographic", "-kernel", str(elf),
+             *qemu_args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     @property

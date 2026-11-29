@@ -1,3 +1,4 @@
+#include "disk.h"
 #include "memlayout.h"
 #include "plic.h"
 #include "printf.h"
@@ -42,10 +43,17 @@ external_interrupt_handler(void)
         __atomic_add_fetch(&external_count, 1, __ATOMIC_RELAXED);
         uart_intr();
     }
-    /* Complete every nonzero claim, even if the source is unexpected. */
-    plic_complete(irq);
-    if (irq != UART_IRQ)
+#if LAB7
+    else if (irq == DISK_IRQ) {
+        disk_intr();
+    }
+#endif
+    else {
+        plic_complete(irq);
         panic("unexpected PLIC interrupt");
+    }
+    /* The device has cleared its interrupt source. */
+    plic_complete(irq);
 }
 
 void
