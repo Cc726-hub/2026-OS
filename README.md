@@ -29,7 +29,7 @@ Windows PowerShell 可以直接调用现有 Ubuntu：
 wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
 ```
 
-默认双核，支持 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。内存固定为 `128M`，与 Lab 2 的内存映射一致。退出 QEMU：按 Ctrl+A，松开后按 X。
+默认双核，支持 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。内存固定为 `130M`，与 Lab 2 的内存映射一致。退出 QEMU：按 Ctrl+A，松开后按 X。
 
 启动后每个 hart 输出分页和中断初始化信息。键盘输入会立即回显，主程序使用 `wfi` 等待，无需循环轮询 UART。大约每秒出现：
 
