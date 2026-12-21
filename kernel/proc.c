@@ -4,6 +4,7 @@
 #include "proc.h"
 #include "riscv.h"
 #include "lab4_test.h"
+#include "string.h"
 
 proc_t proczero;
 static proc_t *current[NCPU];
@@ -42,15 +43,18 @@ proc_make_first(void)
         panic("proc_make_first: no trapframe page");
     p->pgtbl = proc_pgtbl_init((uint64)p->frame);
     if (!p->pgtbl ||
-        !uvm_alloc_pages(p->pgtbl, USER_ENTRY, USER_HEAP_BASE, PTE_R | PTE_W | PTE_X) ||
+        !uvm_alloc_pages(p->pgtbl, USER_ENTRY, USER_HEAP_BASE, PTE_R | PTE_X) ||
         !uvm_alloc_pages(p->pgtbl, USER_STACK_TOP - PAGE_SIZE, USER_STACK_TOP, PTE_R | PTE_W)) {
         if (p->pgtbl)
             uvm_destroy_pgtbl(p->pgtbl);
         pmem_free((uint64)p->frame, true);
         panic("proc_make_first: insufficient memory");
     }
-    if (uvm_copyout(p->pgtbl, USER_ENTRY, user_image_start, size) != 0)
+    /* The kernel initializes the image through its physical-page mapping. */
+    pte_t *image_pte = vm_getpte(p->pgtbl, USER_ENTRY, false);
+    if (!image_pte || !(*image_pte & PTE_V))
         panic("proc_make_first: image mapping");
+    memcpy((void *)PTE_TO_PA(*image_pte), user_image_start, size);
     p->heap_top = USER_HEAP_BASE;
     p->ustack_npage = 1;
     p->mmap = 0;

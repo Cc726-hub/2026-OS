@@ -3,7 +3,7 @@ abi:
   number: a7
   arguments: [a0, a1, a2, a3, a4, a5]
   result: a0
-  unknown: -38
+  unknown: -1
 numbers: {hello: 0, copyin: 1, copyout: 2, copyinstr: 3, brk: 4, mmap: 5, munmap: 6, print: 7}
 rules:
   - 从 trapframe 解码后通过有界表分发。仅 ecall 令保存的 PC 加四。
