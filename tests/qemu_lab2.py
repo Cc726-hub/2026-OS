@@ -48,7 +48,7 @@ def build(directory, cpus, testing, case=0):
 
 def boot(elf, cpus, finished, timeout=60):
     args = ["qemu-system-riscv64", "-machine", "virt", "-bios", "default",
-            "-m", "128M", "-smp", str(cpus), "-nographic", "-kernel", str(elf)]
+            "-m", "130M", "-smp", str(cpus), "-nographic", "-kernel", str(elf)]
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = b""
     deadline = time.monotonic() + timeout
@@ -110,8 +110,8 @@ def main():
         print(f"PASS memory and paging: {cpus} hart(s)", flush=True)
 
     if not options.skip_negative:
-        directory = audit / "negative"
         for case, expected in NEGATIVE.items():
+            directory = audit / f"negative-{case}"
             elf = build(directory, 1, True, case)
             output = boot(elf, 1, lambda s: re.search(r"PANIC[^\n]*\n", s))
             (directory / f"case-{case}.log").write_text(output)

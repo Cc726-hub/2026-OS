@@ -10,7 +10,7 @@
 #define FIRST_HART 0
 #define RAM_BASE 0x80000000
 #define KERNEL_BASE 0x80200000
-#define RAM_END 0x88000000
+#define RAM_END 0x88200000
 #endif
 
 #endif

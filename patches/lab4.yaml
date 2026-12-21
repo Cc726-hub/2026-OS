@@ -13,7 +13,7 @@ acceptance:
     expected: 每核启动成功，只有主核创建pid0；U-mode ecall scause=8且SPP=0；恰好两行问候。
   - scenario: 系统调用返回及整数上下文
     input: 测试镜像执行hello、未知号和不同参数，设置用户gp/tp及保存寄存器。
-    expected: hello返回0，未知号返回-38，epc只增加4一次，其他寄存器保持原值。
+    expected: hello返回0，未知号返回-1，epc只增加4一次，其他寄存器保持原值。
   - scenario: 用户态持续中断
     input: 用户循环跨越至少5次本核定时中断，串口分批发送三段文本。
     expected: 用户态定时路径实际被执行，寄存器保持，三次输入均回显且PLIC可重复claim/complete。

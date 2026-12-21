@@ -8,7 +8,7 @@ machine:
   isa: RV64GC
   paging: Sv39 低半区，4096 字节页，叶项设置 A/D。
   platforms:
-    qemu: {ram_base: 0x80000000, kernel_base: 0x80200000, managed_end: 0x88000000, first_hart: 0, hart_slots: 'CPUS (1..8, default 2)', timebase_hz: 10000000}
+    qemu: {ram_base: 0x80000000, kernel_base: 0x80200000, managed_end: 0x88200000, first_hart: 0, hart_slots: 'CPUS (1..8, default 2)', timebase_hz: 10000000}
     vf2: {ram_base: 0x40000000, kernel_base: 0x40200000, managed_end: 0x48200000, active_harts: [1, 2, 3, 4], hart_slots: 5, timebase_hz: 4000000}
 rules:
   - OpenSBI 的实际启动 hart 清 BSS，记录 boot_hart，使用 HSM 启动其余有效 hart。

@@ -36,11 +36,14 @@ load_first_image(proc_t *p)
     if (!size || size > PAGE_SIZE)
         panic("proc_make_first: invalid image size");
 
-    if (!uvm_alloc_pages(p->pgtbl, USER_ENTRY, USER_HEAP_BASE, PTE_R | PTE_W | PTE_X) ||
+    if (!uvm_alloc_pages(p->pgtbl, USER_ENTRY, USER_HEAP_BASE, PTE_R | PTE_X) ||
         !uvm_alloc_pages(p->pgtbl, USER_STACK_TOP - PAGE_SIZE, USER_STACK_TOP, PTE_R | PTE_W))
         return false;
-    if (uvm_copyout(p->pgtbl, USER_ENTRY, user_image_start, size) != 0)
+    /* The kernel initializes the image through its physical-page mapping. */
+    pte_t *image_pte = vm_getpte(p->pgtbl, USER_ENTRY, false);
+    if (!image_pte || !(*image_pte & PTE_V))
         panic("proc_make_first: image mapping");
+    memcpy((void *)PTE_TO_PA(*image_pte), user_image_start, size);
     p->heap_top = USER_HEAP_BASE;
     p->ustack_npage = 1;
     p->mmap = 0;
