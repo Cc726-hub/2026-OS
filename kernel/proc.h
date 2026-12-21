@@ -23,7 +23,7 @@ _Static_assert(offsetof(user_frame_t, kernel_entry) == 288, "user entry offset")
 _Static_assert(offsetof(user_frame_t, kernel_hart) == 296, "user hart offset");
 _Static_assert(sizeof(user_frame_t) == 304, "user frame size");
 
-typedef enum { UNUSED, RUNNING } proc_state_t;
+typedef enum { UNUSED, RUNNING, FAULTED } proc_state_t;
 typedef struct proc {
     int pid;
     proc_state_t state;

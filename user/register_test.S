@@ -1,5 +1,7 @@
 # Test-only integer context checks; no floating point/vector instructions.
 #if LAB4_TEST
+#include <uapi/syscall.h>
+#include <uapi/syscall.h>
 .section .text
 .global user_register_test
 .macro fill
@@ -120,7 +122,7 @@ user_register_test:
     li t2, 0x7001
     j .Lcompare
 .Lresult:
-    li t2, -38
+    li t2, E_NOSYS
     j .Lcompare
 .Lstack:
     mv t2, sp

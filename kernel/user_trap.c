@@ -34,7 +34,11 @@ user_trap(void)
         printf("USER TRAP pid=%d hart=%d scause=%d sepc=%p stval=%p\n",
                p->pid, (int)r_tp(), (int)cause,
                (void *)p->frame->regs.epc, (void *)r_stval());
-        panic("unexpected user trap");
+        p->state = FAULTED;
+        set_current(0);
+        intr_on();
+        for (;;)
+            __asm__ volatile("wfi");
     }
     enter_user();
 }

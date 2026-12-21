@@ -6,20 +6,20 @@ changes:
   proc: 新增 PCB、独立用户页表、首次内核上下文切换。
   user_trap: 新增用户陷阱保存、切页表、返回流程。
   syscall_abi: 共享调用号、寄存器适配、hello 和未知号返回。
-  build_and_boot: 构建并嵌入单页用户镜像；主核创建唯一进程。
+  build_and_boot: 构建并嵌入单页用户镜像；hart 0 创建唯一进程。
 acceptance:
   - scenario: 首次进入用户态
     input: 分别使用1、2、4、8核启动默认镜像。
-    expected: 每核启动成功，只有主核创建pid0；U-mode ecall scause=8且SPP=0；恰好两行问候。
+    expected: 每核启动成功，只有hart 0创建pid0；U-mode ecall scause=8且SPP=0；恰好两行问候。
   - scenario: 系统调用返回及整数上下文
     input: 测试镜像执行hello、未知号和不同参数，设置用户gp/tp及保存寄存器。
-    expected: hello返回0，未知号返回-38，epc只增加4一次，其他寄存器保持原值。
+    expected: hello返回0，未知号返回-1，epc只增加4一次，其他寄存器保持原值。
   - scenario: 用户态持续中断
     input: 用户循环跨越至少5次本核定时中断，串口分批发送三段文本。
     expected: 用户态定时路径实际被执行，寄存器保持，三次输入均回显且PLIC可重复claim/complete。
   - scenario: 地址空间隔离
     input: 检查页表及分别从U-mode访问0、内核RAM、trampoline、trapframe、内核栈和执行用户栈。
-    expected: 页表权限符合设计，各非法访问产生正确页故障，诊断包含pid/cause/epc/stval。
+    expected: 页表权限符合设计，各非法访问产生正确页故障，诊断包含pid/cause/epc/stval；仅停止故障进程，内核中断仍可用。
   - scenario: 前序实验回归
     input: 运行Lab 3全核测试和Lab 2双核测试。
     expected: 原有多核、中断寄存器保存、锁、分配器及分页检查继续通过。

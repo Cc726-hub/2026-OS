@@ -50,7 +50,7 @@ def run(cpus, testing):
         assert sorted(map(int, ids)) == list(range(cpus)), text
         boot = re.search(r"OpenSBI boot hart (\d+),", text)[1]
         owner = re.search(r"proczero: pid=0 hart=(\d+)", text)[1]
-        assert owner == boot, text
+        assert owner == "0", text
         if testing:
             text = machine.until(lambda s: "LAB4 TEST PASS" in s)
             for marker in ("LAB4 mappings PASS", "LAB4 ecall frame PASS",
@@ -75,10 +75,11 @@ def fault(case, cause, address):
     directory = AUDIT / f"fault-{case}"
     machine = Machine(build(directory, 1, True, case), 1, directory / "boot.log")
     try:
-        text = machine.until(lambda s: "PANIC hart=0: unexpected user trap\n" in s,
-                             allow_panic=True)
-        assert f"USER TRAP pid=0 hart=0 scause={cause} " in text, text
-        assert "proczero: hello world!" not in text, text
+        fault = f"USER TRAP pid=0 hart=0 scause={cause} "
+        text = machine.until(lambda s: fault in s and "timer: ticks=20 (~2 s)\n" in s)
+        assert text.count("USER TRAP ") == 1, text
+        assert "proczero: hello world!" not in text and "PANIC" not in text, text
+        echo(machine)
         if address is not None:
             assert f"stval=0x{address:016x}" in text, text
         return {"test": "user_fault", "case": case, "cause": cause, "passed": True}
@@ -119,7 +120,7 @@ def main():
                                  (4, 13, (1 << 38) - 8192),
                                  (5, 15, (1 << 38) - 16384),
                                  (6, 12, (1 << 38) - 12288),
-                                 (7, 2, None), (8, 2, None)):
+                                 (7, 2, None), (8, 2, None), (9, 15, 0x1000)):
         results.append(fault(case, cause, address))
         print(f"PASS user fault {case}: scause={cause}", flush=True)
     results.append(oversized())

@@ -105,7 +105,7 @@ run: build
 	$(QEMU) \
 		-machine virt \
 		-bios default \
-		-m 128M \
+		-m 130M \
 		-smp $(CPUS) \
 		-nographic \
 		-kernel $(KERNEL)

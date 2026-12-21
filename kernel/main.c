@@ -82,7 +82,7 @@ main(void)
 #endif
 
 #if !LAB2_TEST && !LAB3_TEST
-    if (hartid == boot_hart)
+    if (hartid == 0)
         proc_make_first();
 #endif
 

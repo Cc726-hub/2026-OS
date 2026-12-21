@@ -30,7 +30,7 @@ class Machine:
         self.data = b""
         self.proc = subprocess.Popen(
             ["qemu-system-riscv64", "-machine", "virt", "-bios", "default",
-             "-m", "128M", "-smp", str(cpus), "-nographic", "-kernel", str(elf)],
+             "-m", "130M", "-smp", str(cpus), "-nographic", "-kernel", str(elf)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     @property

@@ -25,7 +25,8 @@ lab4_test_process(proc_t *p)
     /* Only the test image uses rdtime to wait for real U-mode interrupts. */
     __asm__ volatile("csrw scounteren, %0" : : "r"(2UL) : "memory");
     uint64 mask = PTE_V | PTE_R | PTE_W | PTE_X | PTE_U;
-    check((leaf(p->pgtbl, USER_ENTRY) & mask) == mask, "test: image flags");
+    check((leaf(p->pgtbl, USER_ENTRY) & mask) == (PTE_V | PTE_R | PTE_X | PTE_U),
+          "test: image flags");
     check((leaf(p->pgtbl, USER_STACK_TOP - PAGE_SIZE) & mask) ==
           (PTE_V | PTE_R | PTE_W | PTE_U), "test: user stack flags");
     check((leaf(p->pgtbl, TRAPFRAME) & mask) == (PTE_V | PTE_R | PTE_W),
@@ -55,7 +56,7 @@ lab4_test_process(proc_t *p)
 void
 lab4_test_trap(proc_t *p, uint64 cause)
 {
-    check(r_tp() == boot_hart && r_satp() == MAKE_SATP(kernel_pgtbl),
+    check(r_tp() == 0 && r_satp() == MAKE_SATP(kernel_pgtbl),
           "test: wrong hart or kernel satp");
     uint64 sp;
     __asm__ volatile("mv %0, sp" : "=r"(sp));
@@ -81,7 +82,7 @@ lab4_test_trap(proc_t *p, uint64 cause)
     } else if (request.number == 0x7002) {
         check(request.args[0] == 0 && user_timers >= 5,
               "test: user register/BSS/data checks failed");
-        printf("LAB4 user registers PASS: ecall returns -38, timer preserves context\n");
+        printf("LAB4 user registers PASS: ecall returns -1, timer preserves context\n");
     } else if (request.number == 0x7003) {
         check(request.args[0] == 0 && hello_count == 2,
               "test: hello result/count");

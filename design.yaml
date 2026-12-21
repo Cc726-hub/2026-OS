@@ -9,7 +9,7 @@ system:
 machine:
   board: QEMU virt, RV64, Sv39, 1 至 8 harts，默认 2
   firmware: OpenSBI，内核从 S-mode 启动，SBI HSM 启动从核，TIME 设置定时器
-  memory: {dram_begin: 0x80000000, dram_end: 0x88000000, kernel_entry: 0x80200000, page_size: 4096}
+  memory: {dram_begin: 0x80000000, dram_end: 0x88200000, kernel_entry: 0x80200000, page_size: 4096}
   harts: 主启动 hart 创建并运行 proczero；其他 hart 仅处理内核中断，不调度用户进程。
 mechanisms:
   paging: 内核恒等映射物理 RAM；用户页表独立，仅映射镜像、用户栈、frame、trampoline。

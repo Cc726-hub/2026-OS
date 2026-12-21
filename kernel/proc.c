@@ -24,7 +24,7 @@ proc_pgtbl_init(uint64 frame_pa)
 void
 proc_make_first(void)
 {
-    if (r_tp() != boot_hart || proczero.state != UNUSED)
+    if (r_tp() != 0 || proczero.state != UNUSED)
         panic("proc_make_first: invalid caller");
     uint64 size = (uint64)user_image_end - (uint64)user_image_start;
     if (!size || size > PAGE_SIZE)
@@ -38,7 +38,7 @@ proc_make_first(void)
     for (uint64 i = 0; i < size; i++)
         image[i] = user_image_start[i];
     vm_mappages(p->pgtbl, USER_ENTRY, (uint64)image, PAGE_SIZE,
-                PTE_R | PTE_W | PTE_X | PTE_U);
+                PTE_R | PTE_X | PTE_U);
     uint64 stack = (uint64)pmem_alloc(false);
     vm_mappages(p->pgtbl, USER_STACK_TOP - PAGE_SIZE, stack, PAGE_SIZE,
                 PTE_R | PTE_W | PTE_U);

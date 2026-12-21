@@ -2,7 +2,7 @@ module: syscall_abi
 owns: [include/uapi/syscall.h, kernel/syscall.h, kernel/syscall.c, user/sys.h, user/syscall.c, user/arch/riscv64/syscall_arch.h]
 state: 无共享可变状态。
 rules:
-  - 'SYS_HELLO=0，打印 proczero: hello world! 后返回0；未知号返回 -38。'
+  - 'SYS_HELLO=0，打印 proczero: hello world! 后返回0；未知号返回 -1。'
   - 本章在 user_trap 中保留最小分支，不新增通用服务层。
   - 用户调用不传递或解引用用户指针。
 functions:
