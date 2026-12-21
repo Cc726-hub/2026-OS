@@ -1,5 +1,6 @@
 #include "lab2_test.h"
 #if LAB2_TEST
+#include "boot.h"
 #include "mem.h"
 #include "memlayout.h"
 #include "param.h"
@@ -75,7 +76,7 @@ lab2_test_physical(void)
     if (TEST_CASE == 5)
         pmem_free((uint64)pmem_alloc(false) + 1, false);
     if (TEST_CASE == 16)
-        pmem_free(0x80000000UL, true);
+        pmem_free(DRAM_BASE, true);
     if (TEST_CASE == 17)
         pmem_free((uint64)kernel_end + KERNEL_PAGES * PAGE_SIZE, true);
 
@@ -212,7 +213,7 @@ static void
 barrier(uint32 *flags, uint32 hart)
 {
     __atomic_store_n(&flags[hart], 1, __ATOMIC_RELEASE);
-    for (uint32 cpu = 0; cpu < NCPU; cpu++)
+    for (uint32 cpu = FIRST_HART; cpu < NCPU; cpu++)
         while (__atomic_load_n(&flags[cpu], __ATOMIC_ACQUIRE) == 0)
             __asm__ volatile("nop");
 }
@@ -222,8 +223,10 @@ lab2_test_hart(void)
 {
     uint32 hart = (uint32)r_tp();
     check(r_satp() == ((8UL << 60) | ((uint64)kernel_pgtbl >> 12)), "test: per-hart satp");
-    uint32 begin = hart * kernel_before / NCPU;
-    uint32 end = (hart + 1) * kernel_before / NCPU;
+    uint32 cpu = hart - FIRST_HART;
+    uint32 cpus = NCPU - FIRST_HART;
+    uint32 begin = cpu * kernel_before / cpus;
+    uint32 end = (cpu + 1) * kernel_before / cpus;
     for (uint32 i = begin; i < end; i++) {
         void *page = pmem_alloc(true);
         (void)claim(page, hart);
@@ -262,11 +265,11 @@ lab2_test_hart(void)
     }
     printf("PASS hart %d: concurrent allocation and Sv39\n", (int)hart);
     barrier(done, hart);
-    if (hart == 0) {
+    if (hart == boot_hart) {
         check(pmem_available(true) == kernel_before && pmem_available(false) == user_before,
               "test: concurrent page leak");
         printf("LAB2 TEST PASS cpus=%d kernel_free=%d user_free=%d\n",
-               NCPU, (int)kernel_before, (int)user_before);
+               (int)cpus, (int)kernel_before, (int)user_before);
     }
 }
 #endif

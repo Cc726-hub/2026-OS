@@ -1,6 +1,6 @@
 # Lab 2：内存管理初步
 
-在 Lab 1 的 OpenSBI 多核启动、UART、格式化输出和自旋锁基础上，本实验增加物理页管理与 Sv39 内核虚拟内存。实现位于个人仓库的 `lab2` 分支，使用 QEMU virt、128 MiB RAM，内核从 `0x80200000` 开始运行。
+在 Lab 1 的 OpenSBI 多核启动、UART、格式化输出和自旋锁基础上，本实验增加物理页管理与 Sv39 内核虚拟内存。实现位于个人仓库的 `lab2` 分支，使用 QEMU virt、130 MiB RAM，内核从 `0x80200000` 开始运行。
 
 实验要求参考[教师 Lab 2 指导书](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-2/README.md)和本地 Lab 2 课件。仓库延续自己的 `kernel/` 结构，内存接口与教师框架一致。Lab 1 文档归档到 [lab1/README.md](../lab1/README.md)，Lab 0 文档见 [lab0/README.md](../lab0/README.md)。
 
@@ -28,7 +28,7 @@ Windows PowerShell 可直接使用现有 WSL：
 wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
 ```
 
-退出 QEMU：按 Ctrl+A，松开后按 X。默认双核，可用 `make run CPUS=4` 改为四核，支持 1～8 核。内存保持 `128M`，与 `memlayout.h` 的静态配置一致。
+退出 QEMU：按 Ctrl+A，松开后按 X。默认双核，可用 `make run CPUS=4` 改为四核，支持 1～8 核。内存设为 `130M`，与 `memlayout.h` 的静态配置一致。
 
 自动验证默认双核及全部异常用例：
 
@@ -61,9 +61,9 @@ python3 tests/qemu_lab2.py --cpus 2 --skip-negative
 | `text_end` ～ `rodata_end` | 内核只读数据 |
 | `rodata_end` ～ `kernel_end` | 可写数据、每核启动栈、BSS |
 | `kernel_end` ～ `kernel_end + 1024 × 4096` | 内核页池，包括页表页 |
-| 内核池末尾 ～ `0x88000000` | 普通数据页池，排除设备树占用页 |
+| 内核池末尾 ～ `0x88200000` | 普通数据页池，排除设备树占用页 |
 
-QEMU 把启动设备树放在 RAM 中，本次测试的地址为 `0x87e00000`。分配器读取 DTB 头中的长度，保留覆盖它的页面，避免破坏后续实验需要的启动信息。因此普通池页数略少于整个区间的页数。这里仅保留启动 DTB，完整设备树保留表和动态硬件发现尚未实现。
+QEMU 把启动设备树放在 RAM 中，启动地址以 OpenSBI 传入的 DTB 指针为准。分配器读取 DTB 头中的长度，保留覆盖它的页面，避免破坏后续实验需要的启动信息。因此普通池页数略少于整个区间的页数。这里仅保留启动 DTB，完整设备树保留表和动态硬件发现尚未实现。
 
 每个空闲页的开头保存 `next` 指针，哨兵 `list_head` 位于常驻管理结构。申请时在池锁内摘除首节点、减少 `allocable`，解锁后清零已独占的页面。释放时在池锁内检查状态、填充调试数据、插入首节点并增加计数。链表申请/释放为 O(1)，整页清零另需处理 4096 字节。
 

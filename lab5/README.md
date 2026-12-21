@@ -40,11 +40,11 @@ QEMU 验收日志位于 `build/lab5-tests/`。其中测试镜像还会输出 `br
 
 ## 系统调用与地址空间
 
-用户 `ecall` 陷入时由 trampoline 保存整数寄存器。内核从 trapframe 的 `a7` 和 `a0` 到 `a5` 取调用号与参数，经有界表调用处理函数，再将结果写回 `a0`。仅 `ecall` 使保存的 PC 增加 4。未知号沿用 Lab 4 的 `-38`（`E_NOSYS`）。`print` 读取最多 128 字节（含 NUL），使用内核固定格式输出。
+用户 `ecall` 陷入时由 trampoline 保存整数寄存器。内核从 trapframe 的 `a7` 和 `a0` 到 `a5` 取调用号与参数，经有界表调用处理函数，再将结果写回 `a0`。仅 `ecall` 使保存的 PC 增加 4。未知号沿用 Lab 4 的 `-1`（`E_NOSYS`）。`print` 读取最多 128 字节（含 NUL），使用内核固定格式输出。
 
 | 区域 | 虚拟地址范围（左闭右开） | 管理方式 |
 | --- | --- | --- |
-| 用户镜像 | `0x1000` 到 `0x2000` | 一页 RWXU |
+| 用户镜像 | `0x1000` 到 `0x2000` | 一页 RXU |
 | 堆 | `0x2000` 到 `MMAP_BEGIN` | `brk(0)` 查询，按字节改变堆顶，按页申请或释放 |
 | 离散映射 | `MMAP_BEGIN` 到 `MMAP_END` | 指定页对齐地址或首适应选址，成功返回起始地址，失败返回 0 |
 | 用户栈 | `MMAP_END` 到 `TRAPFRAME` | 初始一页，有效 load/store 缺页补齐到目标页，再执行原指令 |
@@ -63,7 +63,7 @@ make test-vf2
 
 镜像位于 `target/vf2/kernel/kernel-vf2.bin`。ELF 入口为 `0x40200000`，以 `0x40000000` 为 DRAM 基址，管理窗口为 `[0x40200000, 0x48200000)`。使用物理 hart 编号 1–4，按 4 MHz timebase 配置约 100 ms 的时钟间隔。UART0 使用 IRQ 32、32 位寄存器，继承固件波特率。PLIC 按 JH7110 的上下文顺序配置。[JH7110 设备树](https://github.com/torvalds/linux/blob/v6.12/arch/riscv/boot/dts/starfive/jh7110.dtsi) · [StarFive 启动日志](https://github.com/starfive-tech/VisionFive2#running-on-jh7110-visionfive2-board-via-network) · [RISC-V Image 头](https://docs.kernel.org/arch/riscv/boot-image-header.html)
 
-真机加载前，通过 U-Boot 的 `bdinfo`、OpenSBI 日志和板卡匹配的 DTB 核对上述地址窗口、保留区、hart 和 timebase。确认 U-Boot 与 DTB 都在管理窗口外，然后从已经放有内核和 DTB 的分区加载。下列设备号和 DTB 地址需要按板上实际情况填写。
+真机加载前，通过 U-Boot 的 `bdinfo`、OpenSBI 日志和板卡匹配的 DTB 核对上述地址窗口、保留区、hart 和 timebase。在页池内时，内核会保留 DTB 占用的用户池页，包括本板常用的 `0x46000000`。确认 U-Boot 保留区、内核映像和 DTB 互不重叠，再从已有的启动分区加载。下列设备号和 DTB 路径按板上实际情况填写。
 
 ```text
 mmc list
@@ -77,4 +77,4 @@ booti ${kernel_addr_r} - ${fdt_addr_r}
 
 两条 `load` 均成功后再执行 `booti`，核对 U-Boot 最终传给内核的 DTB 地址。串口以 115200 8N1 记录启动过程，核对 hart 1–4 的启动行、唯一 `proczero`、`LAB5 user PASS`、UART 回显和持续计时。需要在板上同时运行内核侧验收时，构建 `make PLATFORM=vf2 LAB5_TEST=1`，再加载该镜像。[U-Boot booti](https://docs.u-boot.org/en/latest/usage/cmd/booti.html)
 
-本地完成 QEMU 实测和 VF2 镜像格式校验。VF2 实板验收待接入开发板串口后执行。
+QEMU 测试与 VF2 镜像格式校验已通过。VisionFive 2 v1.3B 通过串口加载的 Lab 4/5 联合测试验证了四 hart、用户寄存器和中断，以及 `copyin/copyout`、`brk`、用户栈增长和 `mmap/munmap`。

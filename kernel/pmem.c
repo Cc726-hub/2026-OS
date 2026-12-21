@@ -10,14 +10,12 @@ static uint32 free_bits[(DRAM_SIZE / PAGE_SIZE + 31) / 32];
 static uint64 dtb_begin, dtb_end;
 static bool initialized;
 
-#ifndef VISIONFIVE2
 static uint32
 read_be32(const uint8 *p)
 {
     return ((uint32)p[0] << 24) | ((uint32)p[1] << 16) |
            ((uint32)p[2] << 8) | p[3];
 }
-#endif
 
 static bool
 reserved(uint64 pa)
@@ -73,12 +71,10 @@ pmem_init(void)
     if (begin < DRAM_BASE || split >= DRAM_END)
         panic("pmem_init: invalid RAM layout");
 
-#ifdef VISIONFIVE2
-    if (boot_dtb >= KERNEL_BASE && boot_dtb < DRAM_END)
-        panic("pmem_init: relocate VF2 DTB outside the managed window");
-#else
-    /* QEMU puts the cold-boot DTB inside RAM. Preserve it for later labs. */
-    if (boot_dtb >= DRAM_BASE && boot_dtb <= DRAM_END - 8) {
+    /* Both QEMU and U-Boot can place the boot DTB in the page pools. */
+    if (boot_dtb >= (uint64)_kernel_start && boot_dtb < DRAM_END) {
+        if (boot_dtb > DRAM_END - 8)
+            panic("pmem_init: truncated DTB header");
         const uint8 *dtb = (const uint8 *)boot_dtb;
         uint32 size = read_be32(dtb + 4);
         if (read_be32(dtb) != 0xd00dfeedU || size < 40 ||
@@ -86,10 +82,9 @@ pmem_init(void)
             panic("pmem_init: invalid DTB");
         dtb_begin = PAGE_DOWN(boot_dtb);
         dtb_end = PAGE_UP(boot_dtb + size);
-        if (dtb_begin < split && dtb_end > (uint64)_kernel_start)
+        if (dtb_begin < split)
             panic("pmem_init: DTB overlaps kernel pool");
     }
-#endif
     init_region(&kern_region, begin, split, "kernel pages");
     init_region(&user_region, split, DRAM_END, "user pages");
     initialized = true;

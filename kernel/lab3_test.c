@@ -1,6 +1,7 @@
 #include "lab3_test.h"
 #if LAB3_TEST
 #include "boot.h"
+#include "memlayout.h"
 #include "param.h"
 #include "printf.h"
 #include "riscv.h"
@@ -30,7 +31,7 @@ lab3_test_hart(void)
     if (TEST_CASE == 1)
         __asm__ volatile(".word 0x00000000");
     if (TEST_CASE == 2)
-        *(volatile uint64 *)0x80000000UL = 0;
+        *(volatile uint64 *)DRAM_BASE = 0;
 
     /* Hold two nested locks across several timer deadlines on this hart. */
     struct spinlock outer, inner;
@@ -79,14 +80,14 @@ lab3_test_hart(void)
     __atomic_store_n(&done[hart], 1, __ATOMIC_RELEASE);
 
     if (hart == boot_hart) {
-        for (uint32 cpu = 0; cpu < NCPU; cpu++)
+        for (uint32 cpu = FIRST_HART; cpu < NCPU; cpu++)
             while (!__atomic_load_n(&done[cpu], __ATOMIC_ACQUIRE))
                 __asm__ volatile("wfi");
         uint64 total = timer_ticks();
         check(total > 0 && total <= timer_hart_ticks(hart),
               "test: system ticks counted on multiple harts");
         printf("LAB3 TEST PASS cpus=%d ticks=%d boot_hart=%d\n",
-               NCPU, (int)total, (int)boot_hart);
+               NCPU - FIRST_HART, (int)total, (int)boot_hart);
         uint64 received_before = uart_received();
         printf("LAB3 UART READY\n");
         while (uart_received() == received_before)

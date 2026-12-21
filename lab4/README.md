@@ -29,7 +29,7 @@ Windows PowerShell 可直接运行：
 wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
 ```
 
-默认双核；可使用 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。QEMU 内存固定为 128 MiB。退出时依次按 Ctrl+A、X。
+默认双核；可使用 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。QEMU 内存固定为 130 MiB。退出时依次按 Ctrl+A、X。
 
 正常启动的核心输出如下，hart 编号和输出顺序可能变化：
 
@@ -55,7 +55,7 @@ Sv39 本章使用低半区，`VA_MAX = 1UL << 38`，页面大小 4096 字节。�
 | 区域 | 虚拟地址范围（左闭右开） | 用户页表权限 | 说明 |
 | --- | --- | --- | --- |
 | 最低页 | `0x0000`～`0x1000` | 未映射 | 空指针访问产生页故障 |
-| 用户代码、数据、BSS | `0x1000`～`0x2000` | RWXU | `USER_ENTRY=0x1000`，与课程单页镜像约定一致 |
+| 用户代码、数据、BSS | `0x1000`～`0x2000` | RXU | `USER_ENTRY=0x1000`，与课程单页镜像约定一致 |
 | 堆预留区 | `0x2000` 起 | 未映射 | `heap_top=0x2000`，本章不分配堆页 |
 | 进程内核栈 | `0x3fffffc000`～`0x3fffffd000` | 未映射 | 仅在内核页表映射 RW，无 U |
 | 用户栈 | `0x3fffffd000`～`0x3fffffe000` | RWU | 一页，向低地址增长，不可执行 |
@@ -72,7 +72,7 @@ Sv39 本章使用低半区，`VA_MAX = 1UL << 38`，页面大小 4096 字节。�
 
 1. 检查调用者为主核且进程尚未创建，确认嵌入镜像非空、长度不超过一页。
 2. 分配已清零的 frame 与页表，映射 trampoline RX、frame RW，均不设 U。
-3. 分配并复制单页镜像，再分配用户栈，分别映射 RWXU 和 RWU。
+3. 分配并复制单页镜像，再分配用户栈，分别映射 RXU 和 RWU。
 4. 设置 `pid=0`、`state=RUNNING`、堆顶、栈页数、用户 PC/SP。
 5. 设置 `context.ra=enter_user`、`context.sp=内核栈顶`。
 6. 关闭中断，设置本核 `current`，通过 `arch_switch()` 保存启动上下文并切入进程的内核执行流。
@@ -122,7 +122,7 @@ hello -> syscall6 -> arch_syscall6 -> ecall
 
 trampoline 必须在两张页表中具有相同的高地址映射，否则执行 `csrw satp` 后下一条指令可能立刻取指失败。两次页表切换前后均执行 `sfence.vma`，执行新镜像前使用 `fence.i`。
 
-本章系统调用 ABI 与教师分支一致：a7 放调用号，a0～a5 放参数，a0 放有符号返回值。共享头文件 `include/uapi/syscall.h` 只定义调用号和错误值。`SYS_HELLO=0`，无参数，打印问候并返回 0；其他调用号返回 -38。
+本章系统调用 ABI 与教师分支一致：a7 放调用号，a0～a5 放参数，a0 放有符号返回值。共享头文件 `include/uapi/syscall.h` 只定义调用号和错误值。`SYS_HELLO=0`，无参数，打印问候并返回 0；其他调用号返回 -1。
 
 U-mode `ecall` 的 `scause=8`，`sepc` 指向该条固定 4 字节的指令，因此只有 `arch_syscall_return()` 将保存的 PC 增加 4。时钟和串口中断保持 PC 原值，防止跳过被打断的正常指令。系统调用处理本章保持 SIE 关闭，避免覆盖尚未保存好的返回状态。
 
@@ -146,19 +146,19 @@ make test-lab2 CPUS=2
 
 也可使用 `make test-lab3 CPUS=2` 运行双核 Lab 3 回归。各测试使用独立 `BUILD` 目录，日志及 `results.json` 分别保存在 `build/lab4-tests/`、`build/lab3-tests/`、`build/tests/`，不覆盖常规 `build/kernel.elf`。
 
-2026-11-03，使用现有 WSL Ubuntu、RISC-V GCC 和 QEMU 实测：Lab 4 的 **17 项**检查、Lab 3 的 **10 项**回归检查、Lab 2 双核的 **24 项**回归检查全部通过，合计 **51 项**。Lab 4 在 1、2、4、8 核下均通过正常启动和测试镜像验证；首轮实测包括非零主核（四核启动 hart 1、八核启动 hart 7、八核上下文测试 hart 2）。
+2026-11-03，使用现有 WSL Ubuntu、RISC-V GCC 和 QEMU 实测：Lab 4 的 **原有 17 项**检查、Lab 3 的 **10 项**回归检查、Lab 2 双核的 **24 项**回归检查全部通过，合计 **51 项**。Lab 4 在 1、2、4、8 核下均通过正常启动和测试镜像验证；首轮实测包括非零主核（四核启动 hart 1、八核启动 hart 7、八核上下文测试 hart 2）。
 
 Lab 4 的正常构建验证唯一进程、两次问候、重复 UART 中断回显和系统计时。`LAB4_TEST=1` 时额外启用专用用户镜像与内核检查：
 
 - 核对四个用户叶映射的权限、共享 trampoline 的物理地址、frame 的独占映射，以及内核栈保护页。
 - 验证真实 U-mode ecall 和进程内核栈，核对整数现场；用户故意给 gp/tp 设置不同值，确认内核仍使用正确的 hart 编号。
-- 用户在返回后核对全部整数寄存器（a0 应为 -38），再跨越约 1 秒的真实用户态定时中断，检查除循环用 t0/t1 外的寄存器和有效 sp。测试构建单独允许 U-mode 读取 time 来确定等待时间，正常构建不依赖该权限。
-- 验证镜像数据初值、BSS 零初始化、用户数据写入，以及两次 hello 返回值均为 0。
+- 用户在返回后核对全部整数寄存器（a0 应为 -1），再跨越约 1 秒的真实用户态定时中断，检查除循环用 t0/t1 外的寄存器和有效 sp。测试构建单独允许 U-mode 读取 time 来确定等待时间，正常构建不依赖该权限。
+- 验证用户代码页禁止写入，并检查两次 hello 返回值均为 0。
 - 单核测试确认串口中断实际经过用户陷阱入口；多核下 PLIC 可以由任一 hart 领取请求，另验证三批回显均可重复触发。
 - 在独立 QEMU 中尝试用户空指针写、内核内存写、trampoline/frame 读取、内核栈写及用户栈执行，核对页故障类型和 stval；另验证特权 CSR 与浮点指令触发非法指令异常。
 - 独立构建超限 BSS，确认用户链接器拒绝超过单页的程序。
 
-测试中的 0x7001～0x7003 仍是未知调用，返回 -38；仅条件编译的检查钩子据此核验现场和进度，不增加正常内核的系统调用服务。默认用户程序只有两次 hello 和无限循环。
+测试中的 0x7001～0x7003 仍是未知调用，返回 -1；仅条件编译的检查钩子据此核验现场和进度，不增加正常内核的系统调用服务。默认用户程序只有两次 hello 和无限循环。非法用户访问停止该进程，内核继续处理定时器和串口中断。
 
 单核测试日志节选：
 
@@ -167,7 +167,7 @@ LAB4 mappings PASS: isolated user table, shared trampoline, guarded kernel stack
 proczero: pid=0 hart=0 entry=0x0000000000001000 user_sp=0x0000003fffffe000
 LAB4 ecall frame PASS: all integer registers, gp/tp and ABI args
 LAB4 user timer PASS count=5
-LAB4 user registers PASS: ecall returns -38, timer preserves context
+LAB4 user registers PASS: ecall returns -1, timer preserves context
 proczero: hello world!
 proczero: hello world!
 LAB4 TEST PASS hart=0: two hello returns are zero

@@ -7,15 +7,17 @@
 #include "riscv.h"
 
 enum {
-    CTRL = 0x00, PWREN = 0x04, CLKDIV = 0x08, CLKENA = 0x10, TMOUT = 0x14,
+    CTRL = 0x00, PWREN = 0x04, CLKDIV = 0x08, CLKSRC = 0x0c, CLKENA = 0x10,
+    TMOUT = 0x14,
     CTYPE = 0x18, BLKSIZ = 0x1c, BYTCNT = 0x20, INTMASK = 0x24,
     CMDARG = 0x28, CMD = 0x2c, RESP0 = 0x30, RINTSTS = 0x44,
-    STATUS = 0x48, FIFOTH = 0x4c, CDETECT = 0x50, BMOD = 0x80, FIFO = 0x600,
+    STATUS = 0x48, FIFOTH = 0x4c, CDETECT = 0x50, HCON = 0x70, UHS_REG = 0x74,
+    BMOD = 0x80, FIFO = 0x600,
 };
 
 enum {
-    FIFO_RESET = 1U << 1, DMA_RESET = 1U << 2, IRQ_ENABLE = 1U << 4,
-    INTERNAL_DMA = 1U << 25, DATA_BUSY = 1U << 9,
+    CONTROLLER_RESET = 1U << 0, FIFO_RESET = 1U << 1, DMA_RESET = 1U << 2,
+    IRQ_ENABLE = 1U << 4, DATA_BUSY = 1U << 9,
     CMD_DONE = 1U << 2, DATA_OVER = 1U << 3, TX_READY = 1U << 4,
     RX_READY = 1U << 5,
     IRQ_ERRORS = (1U << 1) | (0x3fU << 6) | (7U << 13),
@@ -26,13 +28,14 @@ enum {
 };
 #define START (1U << 31)
 #define CMD_R1 (EXPECT_RESPONSE | RESPONSE_CRC)
+#define R1_ERRORS 0xfdffe008U
 
 static struct {
     struct spinlock lock;
     uint64 blocks;
     uint8 *data;
-    unsigned transferred;
-    bool busy, done, write, error;
+    unsigned fifo_bytes, transferred;
+    bool busy, done, write, error, failed;
 } sd;
 
 static volatile uint32 *
@@ -59,10 +62,6 @@ command(uint32 cmd, uint32 arg, uint32 *response)
     *reg(RINTSTS) = ~0U;
     *reg(CMDARG) = arg;
     *reg(CMD) = START | WAIT_DATA | HOLD_REG | cmd;
-    if (!wait_clear(CMD, START))
-        return false;
-    if (!(cmd & EXPECT_RESPONSE))
-        return true;
 
     uint64 start = r_time();
     uint32 irq;
@@ -84,27 +83,41 @@ static void
 set_clock(uint32 divider)
 {
     *reg(CLKENA) = 0;
-    if (!command(UPDATE_CLOCK, 0, 0))
-        panic("sdio: disable clock failed");
     *reg(CLKDIV) = divider;
+    *reg(CLKSRC) = 0;
+    *reg(CMD) = START | HOLD_REG | WAIT_DATA | UPDATE_CLOCK;
+    if (!wait_clear(CMD, START))
+        panic("sdio: set clock divider failed");
     *reg(CLKENA) = 1;
-    if (!command(UPDATE_CLOCK, 0, 0))
+    *reg(CMD) = START | HOLD_REG | WAIT_DATA | UPDATE_CLOCK;
+    if (!wait_clear(CMD, START))
         panic("sdio: enable clock failed");
 }
 
 void
 disk_init(void)
 {
+    const uint64 first = VF2_DISK_LBA;
+    const uint64 length = VF2_DISK_SECTORS;
+    const uint32 sectors_per_block = BLOCK_SIZE / SECTOR_SIZE;
+    if (!first || !length || length % sectors_per_block)
+        panic("sdio: set VF2_DISK_LBA and VF2_DISK_SECTORS for the Lab 7 region");
     initlock(&sd.lock, "sdio");
     if (*reg(CDETECT) & 1)
         panic("sdio: no card");
     *reg(INTMASK) = 0;
-    *reg(CTRL) = (*reg(CTRL) & ~(IRQ_ENABLE | INTERNAL_DMA)) | FIFO_RESET | DMA_RESET;
-    *reg(BMOD) = (*reg(BMOD) & ~(1U << 7)) | 1;
-    if (!wait_clear(CTRL, FIFO_RESET | DMA_RESET) || !wait_clear(BMOD, 1))
+    const uint32 reset = CONTROLLER_RESET | FIFO_RESET | DMA_RESET;
+    *reg(CTRL) = reset;
+    *reg(BMOD) = 1;
+    if (!wait_clear(CTRL, reset) || !wait_clear(BMOD, 1))
         panic("sdio: reset timeout");
+    unsigned width = (*reg(HCON) >> 7) & 7;
+    if (width != 1 && width != 2)
+        panic("sdio: unsupported FIFO access width");
+    sd.fifo_bytes = 2U << width;
     *reg(PWREN) |= 1;
     *reg(CTYPE) = 0; /* One data line. */
+    *reg(UHS_REG) = 0; /* Basic 3.3 V SDR operation. */
     *reg(TMOUT) = ~0U;
     *reg(FIFOTH) = ((FIFO_DEPTH / 2 - 1) << 16) | (FIFO_DEPTH / 2);
     set_clock(255); /* Identification starts at <= 400 kHz. */
@@ -129,10 +142,11 @@ disk_init(void)
     if (!command(9 | CMD_R1 | LONG_RESPONSE, rca, response) || response[3] >> 30 != 1)
         panic("sdio: unsupported CSD");
     uint64 sectors = (((response[2] & 0x3fU) << 16 | response[1] >> 16) + 1UL) * 1024;
-    if ((uint64)VF2_DISK_LBA >= sectors)
-        panic("sdio: disk offset exceeds capacity");
-    sd.blocks = (sectors - VF2_DISK_LBA) / (BLOCK_SIZE / SECTOR_SIZE);
-    if (!command(7 | CMD_R1, rca, 0))
+    if (first >= sectors || length > sectors - first)
+        panic("sdio: Lab 7 region exceeds card capacity");
+    sd.blocks = length / sectors_per_block;
+    if (!rca || !command(7 | CMD_R1, rca, response) || (response[0] & R1_ERRORS) ||
+        !wait_clear(STATUS, DATA_BUSY))
         panic("sdio: card selection failed");
     set_clock(4);
     *reg(RINTSTS) = ~0U;
@@ -166,21 +180,25 @@ disk_intr(void)
                     if (fifo_count() >= FIFO_DEPTH || !(irq & TX_READY))
                         break;
                     uint64 word = 0;
-                    for (unsigned i = 0; i < 8; i++)
+                    for (unsigned i = 0; i < sd.fifo_bytes; i++)
                         word |= (uint64)bytes[i] << (8 * i);
-                    *fifo = word;
+                    if (sd.fifo_bytes == sizeof(word))
+                        *fifo = word;
+                    else
+                        *reg(FIFO) = (uint32)word;
                 } else {
                     if (!fifo_count())
                         break;
-                    uint64 word = *fifo;
-                    for (unsigned i = 0; i < 8; i++)
+                    uint64 word = sd.fifo_bytes == sizeof(word) ? *fifo : *reg(FIFO);
+                    for (unsigned i = 0; i < sd.fifo_bytes; i++)
                         bytes[i] = word >> (8 * i);
                 }
-                sd.transferred += 8;
+                sd.transferred += sd.fifo_bytes;
             }
         }
         if (irq & (IRQ_ERRORS | DATA_OVER)) {
-            sd.error = (irq & IRQ_ERRORS) || sd.transferred != SECTOR_SIZE;
+            sd.error = (irq & IRQ_ERRORS) || (*reg(RESP0) & R1_ERRORS) ||
+                       sd.transferred != SECTOR_SIZE;
             sd.done = true;
             *reg(INTMASK) = 0;
             proc_wakeup(&sd.done);
@@ -197,6 +215,10 @@ transfer_sector(uint32 sector, uint8 *data, bool write)
     acquire(&sd.lock);
     while (sd.busy)
         proc_sleep(&sd.busy, &sd.lock);
+    if (sd.failed) {
+        release(&sd.lock);
+        return -1;
+    }
     sd.busy = true;
     sd.done = false;
     sd.error = false;
@@ -220,6 +242,8 @@ transfer_sector(uint32 sector, uint8 *data, bool write)
         result = wait_clear(STATUS, DATA_BUSY) ? 0 : -1;
         acquire(&sd.lock);
     }
+    /* An unfinished card command must not be followed by another request. */
+    sd.failed = result != 0;
     sd.busy = false;
     proc_wakeup(&sd.busy);
     release(&sd.lock);

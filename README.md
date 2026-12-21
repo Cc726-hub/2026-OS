@@ -42,4 +42,8 @@ QEMU 启动后打印超级块布局。用户程序在块 5000 写入 `ABCDEFGH`�
 
 ## VisionFive2
 
-`make test-vf2` 交叉编译并检查 ELF 入口、Image 头和 BSS，镜像位于 `target/vf2/kernel/kernel-vf2.bin`。SDIO 驱动使用 MMC1 和 SDHC/SDXC 卡，沿用 U-Boot 初始化过的时钟和引脚，按扇区处理 FIFO 中断。`VF2_DISK_LBA` 指定原始 Lab 7 镜像在卡上的起始扇区，默认 0。上板时让该值对应为 Lab 7 准备的独立存储区域，并使用 U-Boot `booti` 加载内核。板上 SD 卡读写待串口真机验收。[VisionFive2 加载流程](lab5/README.md#visionfive2-上板验收) · [JH7110 MMC1 设备定义](https://github.com/torvalds/linux/blob/master/arch/riscv/boot/dts/starfive/jh7110.dtsi)
+`make test-vf2` 交叉编译并检查 ELF 入口、Image 头和 BSS，镜像位于 `target/vf2/kernel/kernel-vf2.bin`。SDIO 驱动使用 MMC1 和 SDHC/SDXC 卡，沿用 U-Boot 初始化过的时钟和引脚，按扇区处理 FIFO 中断。
+
+上板运行 Lab 7 前，核对分区布局并准备独立实验区。构建时指定 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS`，分别为实验区的起始扇区和长度，长度须为 8 个扇区的整数倍。驱动只访问此范围，任一值为 `0` 时会在驱动访问卡之前停止启动。当前 Ubuntu 卡的根分区覆盖教师文档中的实验区，需要另备实验空间。仅验证板上内核启动时可用 `make test-vf2 LAB7=0` 跳过 Lab 7 磁盘初始化。[VisionFive2 加载流程](lab5/README.md#visionfive2-上板验收) · [教师的 Lab 7 磁盘布局](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-7/docs/visionfive2-sd.md)
+
+VisionFive 2 v1.3B 的只读探针已通过 MMC1 FIFO 和 PLIC 读取一个 4 KiB 块，并校验 EFI 分区的 FAT 类型和启动扇区签名。真机写入及重启读回待在独立实验区验收，QEMU 的写入及重启读回已通过。

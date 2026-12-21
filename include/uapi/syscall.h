@@ -49,6 +49,6 @@
 #define SYS_MMAP 5
 #define SYS_MUNMAP 6
 #define SYS_PRINT 7
-#define E_NOSYS (-38L)
+#define E_NOSYS (-1)
 #endif
 #endif

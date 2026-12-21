@@ -46,9 +46,7 @@ user_trap(void)
         printf("USER TRAP pid=%d hart=%d scause=%d sepc=%p stval=%p\n",
                p->pid, (int)r_tp(), (int)cause,
                (void *)p->frame->regs.epc, (void *)r_stval());
-#if LAB4_TEST
-        panic("unexpected user trap");
-#elif LAB6
+#if LAB6
         proc_exit(-1);
 #else
         p->state = FAULTED;

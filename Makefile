@@ -33,6 +33,7 @@ LAB7 ?= $(if $(filter 1,$(LAB6)),$(if $(filter 1,$(LAB6_TEST)),0,1),0)
 N_BUFFER ?= 16384
 DISKIMG ?= $(BUILD)/disk.img
 VF2_DISK_LBA ?= 0
+VF2_DISK_SECTORS ?= 0
 TEST_CASE ?= 0
 CPPFLAGS := $(PLATFORM_FLAGS) -include $(BUILD)/config.h -Iinclude -DUSER_IMAGE='"$(BUILD)/user/init.bin"'
 
@@ -100,6 +101,7 @@ $(BUILD)/config.h: FORCE | $(BUILD)/.dir
 	@printf '#define NCPU %s\n#define LAB2_TEST %s\n#define LAB3_TEST %s\n#define LAB4_TEST %s\n#define LAB5_TEST %s\n#define TEST_CASE %s\n' '$(HART_SLOTS)' '$(LAB2_TEST)' '$(LAB3_TEST)' '$(LAB4_TEST)' '$(LAB5_TEST)' '$(TEST_CASE)' > $@.tmp
 	@printf '#define LAB6 %s\n#define LAB6_TEST %s\n' '$(LAB6)' '$(LAB6_TEST)' >> $@.tmp
 	@printf '#define LAB7 %s\n#define N_BUFFER %s\n#define VF2_DISK_LBA %s\n' '$(LAB7)' '$(N_BUFFER)' '$(VF2_DISK_LBA)' >> $@.tmp
+	@printf '#define VF2_DISK_SECTORS %s\n' '$(VF2_DISK_SECTORS)' >> $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
 $(BUILD)/%.o: kernel/%.c $(BUILD)/config.h | $(BUILD)/.dir
@@ -109,7 +111,8 @@ $(BUILD)/%.o: kernel/%.S $(BUILD)/config.h | $(BUILD)/.dir
 	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
 
 USER_SOURCES := user/init.c user/lab5.c user/lab6.c user/lab7.c user/syscall.c user/arch/riscv64/entry.S user/register_test.S
-USER_HEADERS := user/sys.h user/arch/riscv64/syscall_arch.h include/uapi/syscall.h include/uapi/vm.h include/uapi/disk.h
+USER_HEADERS := user/sys.h user/arch/riscv64/syscall_arch.h kernel/platform.h \
+                include/uapi/syscall.h include/uapi/vm.h include/uapi/disk.h
 
 $(BUILD)/user/init.elf: Makefile $(USER_SOURCES) $(USER_HEADERS) user/arch/riscv64/user.ld $(BUILD)/config.h
 	mkdir -p $(@D)
@@ -146,7 +149,7 @@ run: build
 	$(QEMU) \
 		-machine virt \
 		-bios default \
-		-m 128M \
+		-m 130M \
 		-smp $(CPUS) \
 		-nographic \
 		-kernel $(KERNEL) $(QEMU_DISK)

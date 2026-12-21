@@ -47,3 +47,5 @@ Lab 6 使用课程分支的编号。调用号放在 `a7`，参数通过 `a0` 到
 ## VisionFive2
 
 `make test-vf2 LAB7=0` 交叉编译并校验 ELF 入口、RISC-V Image 头和 BSS 范围。镜像位于 `target/vf2/kernel/kernel-vf2.bin`，板上加载流程见 [Lab 5 的 VisionFive2 说明](../lab5/README.md#visionfive2-上板验收)。
+
+VisionFive 2 v1.3B 已通过板载 QSPI U-Boot 将 `LAB6_TEST=1` 镜像加载到 RAM，验证了四 hart 下的 `fork/wait`、睡眠锁、用户态与内核态的时钟抢占、进程容量和资源回收。
