@@ -30,8 +30,15 @@ LAB5_TEST ?= 0
 LAB6 ?= $(if $(filter 1,$(LAB2_TEST) $(LAB3_TEST) $(LAB4_TEST) $(LAB5_TEST)),0,1)
 LAB6_TEST ?= 0
 LAB7 ?= $(if $(filter 1,$(LAB6)),$(if $(filter 1,$(LAB6_TEST)),0,1),0)
+LAB8 ?= $(LAB7)
+LAB8_TEST ?= $(LAB8)
+ifeq ($(LAB8),1)
+ifneq ($(LAB7),1)
+$(error LAB8 requires LAB7=1)
+endif
+endif
 N_BUFFER ?= 16384
-DISKIMG ?= $(BUILD)/disk.img
+DISKIMG ?= $(BUILD)/$(if $(filter 1,$(LAB8)),lab8-disk.img,disk.img)
 VF2_DISK_LBA ?= 0
 VF2_DISK_SECTORS ?= 0
 TEST_CASE ?= 0
@@ -75,7 +82,8 @@ C_SOURCES := kernel/start.c \
              kernel/lab4_test.c \
              kernel/lab5_test.c \
              kernel/lab6_test.c \
-             kernel/fs.c kernel/buffer.c kernel/virtio.c kernel/sdio.c
+             kernel/fs.c kernel/buffer.c kernel/virtio.c kernel/sdio.c \
+             kernel/inode.c kernel/dentry.c kernel/lab8_test.c
 
 ASM_SOURCES := kernel/entry.S kernel/kernel_vector.S kernel/lab3_register_test.S \
                kernel/switch.S kernel/trampoline.S kernel/user_image.S
@@ -87,7 +95,7 @@ DEPS := $(OBJECTS:.o=.d)
 
 .DEFAULT_GOAL := build
 
-.PHONY: build inspect run disk test test-lab2 test-lab3 test-lab4 test-lab5 test-lab6 test-vf2 clean FORCE
+.PHONY: build inspect run disk test test-lab2 test-lab3 test-lab4 test-lab5 test-lab6 test-lab7 test-vf2 clean FORCE
 
 build: $(KERNEL) $(KERNEL_BIN)
 
@@ -101,6 +109,7 @@ $(BUILD)/config.h: FORCE | $(BUILD)/.dir
 	@printf '#define NCPU %s\n#define LAB2_TEST %s\n#define LAB3_TEST %s\n#define LAB4_TEST %s\n#define LAB5_TEST %s\n#define TEST_CASE %s\n' '$(HART_SLOTS)' '$(LAB2_TEST)' '$(LAB3_TEST)' '$(LAB4_TEST)' '$(LAB5_TEST)' '$(TEST_CASE)' > $@.tmp
 	@printf '#define LAB6 %s\n#define LAB6_TEST %s\n' '$(LAB6)' '$(LAB6_TEST)' >> $@.tmp
 	@printf '#define LAB7 %s\n#define N_BUFFER %s\n#define VF2_DISK_LBA %s\n' '$(LAB7)' '$(N_BUFFER)' '$(VF2_DISK_LBA)' >> $@.tmp
+	@printf '#define LAB8 %s\n#define LAB8_TEST %s\n' '$(LAB8)' '$(LAB8_TEST)' >> $@.tmp
 	@printf '#define VF2_DISK_SECTORS %s\n' '$(VF2_DISK_SECTORS)' >> $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
@@ -159,7 +168,7 @@ disk: $(DISKIMG)
 
 $(DISKIMG):
 	mkdir -p "$(@D)"
-	python3 tools/mkfs.py "$@"
+	python3 tools/mkfs.py $(if $(filter 1,$(LAB8)),,--lab7) "$@"
 
 inspect: build
 	$(READELF) -h $(KERNEL)
@@ -173,6 +182,9 @@ test-lab4:
 	python3 tests/qemu_lab4.py --cpus $(CPUS)
 
 test:
+	python3 tests/qemu_lab8.py --cpus $(CPUS)
+
+test-lab7:
 	python3 tests/qemu_lab7.py --cpus $(CPUS)
 
 test-lab6:

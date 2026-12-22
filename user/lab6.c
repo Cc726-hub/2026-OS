@@ -1,7 +1,7 @@
 #include "sys.h"
 #include <uapi/vm.h>
 
-#if LAB6 && !LAB7
+#if LAB6 && (!LAB7 || LAB8)
 
 static void
 check(int ok)

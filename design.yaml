@@ -1,7 +1,8 @@
 system:
   name: 2026-OS
-  goal: 在 Lab 6 进程管理基础上支持磁盘块 I/O、LRU 块缓存及持久化位图。
+  goal: 在 Lab 7 的块缓存和位图上支持 inode、流式文件数据、目录与绝对路径。
   references:
+    - https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/0071e8444ce176ffa7132b3cc672bd7f626e6ed4
     - https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/393b5226eee758f16f607c22d36faaf3649c5c50
 machine:
   isa: RV64GC
@@ -16,6 +17,8 @@ rules:
   - 两平台分别构建。VF2 串口继承固件波特率，UART0 IRQ 32，32 位访问，PLIC S-context 为 2 * hart。
   - 保持 Lab 4 的用户入口、trampoline 和 trapframe 权限及整数上下文。
   - mmap 链记录已分配区间，以 Lab 5 分支验收约定为准。
-  - 默认运行 Lab 7，系统调用 1..10 沿用 Lab 6，11..21 用于磁盘验收。
+  - 默认运行 Lab 8，系统调用 1..10 沿用 Lab 6，11..21 用于 Lab 7 磁盘验收。
+  - 盘上 inode 固定 64 字节，使用 10 个直接索引、2 个一级间接索引和 1 个二级间接索引。
+  - 根目录编号为 0，目录限一个 4096 字节盘块，空槽可复用。路径解析从根目录逐级获取 inode 引用。
   - 磁盘 I/O 在进程上下文中提交，由设备中断唤醒等待者。
   - 首进程退出或故障时保留 ZOMBIE 槽，其他进程继续调度。

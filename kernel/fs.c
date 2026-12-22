@@ -2,6 +2,7 @@
 
 #if LAB7
 #include "fs.h"
+#include "inode.h"
 #include "printf.h"
 #include "string.h"
 
@@ -52,6 +53,21 @@ fs_init(void)
         sb.total_blocks > INT32_MAX || sb.total_blocks > disk_blocks())
         panic("fs: invalid superblock");
     sb_print();
+#if LAB8
+    inode_init();
+    inode_t *root = inode_get(ROOT_INODE);
+    if (!root)
+        panic("fs: missing Lab 8 root inode");
+    inode_lock(root);
+    if (root->disk_info.type != INODE_TYPE_DIR || !root->disk_info.nlink ||
+        dentry_search(root, ".") != ROOT_INODE || dentry_search(root, "..") != ROOT_INODE)
+        panic("fs: invalid Lab 8 root directory");
+    inode_unlock(root);
+    inode_put(root);
+#if LAB8_TEST
+    lab8_test();
+#endif
+#endif
 }
 
 struct bitmap {
@@ -126,6 +142,21 @@ long bitmap_alloc_block(void) { return bitmap_alloc(false); }
 long bitmap_alloc_inode(void) { return bitmap_alloc(true); }
 long bitmap_free_block(uint64 number) { return bitmap_free(false, number); }
 long bitmap_free_inode(uint64 number) { return bitmap_free(true, number); }
+
+#if LAB8
+bool
+bitmap_inode_used(uint32 number)
+{
+    uint32 block = sb.inode_bitmap_first + number / BIT_PER_BLOCK;
+    uint32 bit = number % BIT_PER_BLOCK;
+    struct buffer *buf = buffer_get(block);
+    if (!buf)
+        return false;
+    bool used = buf->data[bit / 8] & (1U << (bit % 8));
+    buffer_put(buf);
+    return used;
+}
+#endif
 
 long
 fs_show_bitmap(uint64 choice)

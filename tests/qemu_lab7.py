@@ -20,7 +20,7 @@ BITS = BLOCK_SIZE * 8
 def build(directory, cpus, case):
     directory.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        ["make", "-j4", "PLATFORM=qemu", "LAB7=1", "N_BUFFER=8",
+        ["make", "-j4", "PLATFORM=qemu", "LAB7=1", "LAB8=0", "N_BUFFER=8",
          f"CPUS={cpus}", f"TEST_CASE={case}", f"BUILD={directory}"],
         cwd=ROOT, capture_output=True, text=True)
     (directory / "build.log").write_text(result.stdout + result.stderr)
@@ -51,7 +51,7 @@ def run(elf, cpus, disk, log, marker, panic=False):
 
 
 def mkfs(disk, inodes, blocks):
-    subprocess.run([sys.executable, str(ROOT / "tools" / "mkfs.py"), str(disk),
+    subprocess.run([sys.executable, str(ROOT / "tools" / "mkfs.py"), "--lab7", str(disk),
                     "--inodes", str(inodes), "--blocks", str(blocks)], check=True)
     with disk.open("rb") as image:
         header = struct.unpack("<12I", image.read(48))

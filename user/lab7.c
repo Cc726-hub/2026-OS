@@ -1,6 +1,6 @@
 #include "sys.h"
 
-#if LAB7
+#if LAB7 && !LAB8
 #include <uapi/disk.h>
 #include <uapi/vm.h>
 
