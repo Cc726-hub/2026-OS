@@ -26,7 +26,9 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
-#if LAB7
+#if LAB8
+        printf("Lab 8: inodes, directories, and paths.\n");
+#elif LAB7
         printf("Lab 7: disk management.\n");
 #else
         printf(LAB6 ? "Lab 6: process scheduling and lifecycle.\n" :

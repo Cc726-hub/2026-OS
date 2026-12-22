@@ -28,4 +28,8 @@ python3 tests/qemu_lab8.py --cpus 1 2 4 8 --stress
 make test-vf2
 ```
 
-交叉编译产物位于 `target/vf2/kernel/kernel-vf2.bin`。该命令编译并检查 ELF 入口、Image 头和 BSS。真机验收需要 VisionFive 2、CH340 串口线，以及至少 10494296 个连续可用扇区。现有 Ubuntu 卡的根分区覆盖示例起始扇区 2097152，旧串口日志显示卡尾可能有足够空间。连接开发板后先只读核对实际分区和卡尾可用范围，再用 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS` 指定实际实验区，构建内核并写入镜像。也可以准备一张可清空的备用 microSD（建议 16 GB 或更大）和读卡器。[U-Boot 加载流程](lab5/README.md#visionfive2-上板验收) · [课程 SD 卡布局](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-7/docs/visionfive2-sd.md)
+交叉编译产物位于 `target/vf2/kernel/kernel-vf2.bin`。该命令编译并检查 ELF 入口、Image 头和 BSS。默认镜像需要 10494296 个连续可用扇区。用 `python3 tools/mkfs.py --inodes 64 --blocks 2300 build/lab8-compact.img` 可以生成 9 MiB 的验收镜像，占 18432 个扇区，也能跑完默认的四组实验用例。
+
+现有 Ubuntu 卡的根分区覆盖课程示例起始扇区 2097152。连接开发板后先只读核对实际分区和卡尾可用范围，再用 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS` 指定实际实验区，构建内核并写入镜像。[U-Boot 加载流程](lab5/README.md#visionfive2-上板验收) · [课程 SD 卡布局](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-7/docs/visionfive2-sd.md)
+
+VisionFive 2 v1.3B 已使用现有 64 GB 卡的未分区卡尾完成默认四组用例。四个 hart 正常启动，inode 回收、直接及两级间接索引读写、目录项操作和绝对路径查找均通过，串口打印 `LAB8 PASS`。
