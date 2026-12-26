@@ -33,9 +33,16 @@ LAB7 ?= $(if $(filter 1,$(LAB6)),$(if $(filter 1,$(LAB6_TEST)),0,1),0)
 LAB8 ?= $(LAB7)
 LAB9 ?= $(LAB8)
 LAB8_TEST ?= $(if $(filter 1,$(LAB9)),0,$(LAB8))
+TEST_CASE ?= 0
 ifeq ($(LAB9),1)
 ifneq ($(LAB8),1)
 $(error LAB9 requires LAB8=1)
+endif
+ifneq ($(words $(TEST_CASE)),1)
+$(error Lab 9 TEST_CASE must be a single value)
+endif
+ifeq ($(filter 0 1 2 3 4,$(TEST_CASE)),)
+$(error Lab 9 TEST_CASE must be from 0 to 4)
 endif
 endif
 ifeq ($(LAB8),1)
@@ -47,7 +54,6 @@ N_BUFFER ?= 16384
 DISKIMG ?= $(BUILD)/$(if $(filter 1,$(LAB9)),lab9-disk.img,$(if $(filter 1,$(LAB8)),lab8-disk.img,disk.img))
 VF2_DISK_LBA ?= 0
 VF2_DISK_SECTORS ?= 0
-TEST_CASE ?= 0
 CPPFLAGS := $(PLATFORM_FLAGS) -include $(BUILD)/config.h -Iinclude -DUSER_IMAGE='"$(BUILD)/user/init.bin"'
 
 ARCHFLAGS := -march=rv64gc -mabi=lp64d -mcmodel=medany \

@@ -13,6 +13,18 @@ AUDIT = ROOT / "build" / "lab9-tests"
 QUESTIONS = (b"Hello", b"Guess who I am", b"How many free memory left", b"Good job")
 
 
+def check_test_case_selection():
+    for case in ("5", "1 2"):
+        result = subprocess.run(
+            ["make", "-n", "LAB9=1", f"TEST_CASE={case}", "run"],
+            cwd=ROOT, capture_output=True, text=True)
+        assert result.returncode and "Lab 9 TEST_CASE" in result.stderr, (
+            f"Expected make to reject TEST_CASE={case!r}\n"
+            + result.stdout + result.stderr
+        )
+    print("PASS invalid TEST_CASE values rejected", flush=True)
+
+
 def build(directory, cpus, disk):
     directory.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
@@ -78,6 +90,7 @@ def main():
     args = parser.parse_args()
     if any(not 1 <= cpus <= 8 for cpus in args.cpus):
         parser.error("CPU count must be between 1 and 8")
+    check_test_case_selection()
     with tempfile.TemporaryDirectory(prefix="lab9-") as temp:
         for cpus in args.cpus:
             disk = pathlib.Path(temp) / f"cpu-{cpus}.img"

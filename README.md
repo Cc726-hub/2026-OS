@@ -11,7 +11,9 @@ make test
 make run
 ```
 
-`make test` 会自动往串口送输入，日志在 `build/lab9-tests/`。手动跑时，看到 `INPUT:` 就输一行文字。接下来四个问题依次输入 `Hello`、`Guess who I am`、`How many free memory left`、`Good job`。出现 `LAB9 PASS` 后按 Ctrl+A、X 退出。只跑第三组用 `make run TEST_CASE=3`。
+`make test` 会自动往串口送输入，日志在 `build/lab9-tests/`。手动跑时，看到 `INPUT:` 就输一行文字。接下来四个问题依次输入 `Hello`、`Guess who I am`、`How many free memory left`、`Good job`。出现 `LAB9 PASS` 后按 Ctrl+A、X 退出。
+
+`TEST_CASE=0` 是默认值，跑全部四组。用 1–4 可以只跑对应的一组，例如 `make run TEST_CASE=3`。其他值会在构建前报错。
 
 默认用 `build/lab9-disk.img`。生成镜像时会写入 `ABCD.txt`、`abcd.txt` 和四个 ELF，启动后内核再创建 `/dev`。改了测试程序后，换一个还不存在的镜像路径，例如 `make run DISKIMG=build/lab9-fresh.img`。
 
