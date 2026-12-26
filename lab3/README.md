@@ -1,44 +1,24 @@
-# Lab 3：中断异常初步
+# Lab 3 中断与异常
 
-本实验根据课程 `lab-3.pptx`，在 Lab 2 的 OpenSBI 多核启动和 Sv39 内核页表基础上建立 S-mode 陷阱系统，实现串口中断回显与时钟中断。实现位于个人仓库的 `lab3` 分支。
-
-前序实验文档：[Lab 0](../lab0/README.md)、[Lab 1](../lab1/README.md)、[Lab 2](../lab2/README.md)。本实验继续使用自己的 `kernel/` 目录，沿用课件中的 `trap_kernel_init`、`trap_kernel_inithart`、`kernel_vector`、`trap_kernel_handler`、`external_interrupt_handler`、`uart_intr` 等接口名称。
-
-## 完成内容
-
-- 建立直接模式的内核陷阱入口，保存并恢复全部整数寄存器，以及 `sepc`、`sstatus`。
-- 配置 QEMU virt 的 PLIC，处理 UART IRQ 10 的 claim / complete。
-- 开启 UART 接收中断，读取 FIFO 中的全部字符并回显，回车转换为换行。
-- 使用 SBI TIME 为每个 hart 设置约 100 ms 的定时事件，处理中断后安排下一次事件。
-- 使用主启动 hart 维护系统 `ticks`，每累计 10 次打印一次计时信息。
-- 保留非法指令、缺页等异常的诊断信息，输出 hart、`scause`、`sepc`、`stval` 后停止该 hart。
-- 验证多核启动、串口重复中断、每核定时器、寄存器恢复和自旋锁的中断状态恢复。
+内核在 `wfi` 等待。收到 UART 中断就把字符回显出来，收到时钟中断就安排下一次定时。两个中断都经过同一个 S-mode 陷阱入口。
 
 ## 编译与运行
 
-在装有 RISC-V GCC、QEMU 和 Python 3 的 Linux / WSL 中进入仓库：
+在 WSL 的仓库根目录运行。
 
 ```bash
-make
+git switch lab3
 make run
 ```
 
-Windows PowerShell 可以直接调用现有 Ubuntu：
-
-```powershell
-wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
-```
-
-默认双核，支持 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。内存固定为 `130M`，与 Lab 2 的内存映射一致。退出 QEMU：按 Ctrl+A，松开后按 X。
-
-启动后每个 hart 输出分页和中断初始化信息。键盘输入会立即回显，主程序使用 `wfi` 等待，无需循环轮询 UART。大约每秒出现：
+默认双核，可用 `CPUS=1`、`CPUS=4` 或 `CPUS=8` 调整。各 hart 打印初始化信息后，键盘输入会立即回显。计时信息大约每秒打印一行。
 
 ```text
 timer: ticks=10 (~1 s)
 timer: ticks=20 (~2 s)
 ```
 
-串口回显和计时信息共享控制台，按键过程中可能插入完整的计时输出。这里仅实现字符回显，尚无输入行编辑、命令解析或用户进程。
+输入过程中可能插进一行计时信息，因为它和回显用的是同一个串口。用 Ctrl+A、X 退出 QEMU。
 
 ## 初始化顺序
 
@@ -79,7 +59,7 @@ intr_on -> wfi
 
 保存现场后把帧地址传给 `trap_kernel_handler`。处理函数要求陷阱来自 S-mode，且处理期间全局中断关闭。`scause` 最高位表示中断，其余位表示原因：5 是 S-mode 时钟中断，9 是 S-mode 外部中断。
 
-返回时恢复原来的 `sepc`、`sstatus` 和整数寄存器，最后执行 `sret`。**中断返回不对 `sepc` 加 4**。硬件已记录正确的恢复地址，压缩指令也可能只有 2 字节；统一加 4 会跳过正常指令。异常是否需要重试、跳过或终止要根据原因决定，本实验的异常统一打印诊断后停止。
+中断返回前恢复 `sepc`、`sstatus` 和整数寄存器，再执行 `sret`。这里用保存的 `sepc` 原值继续执行，加 4 会跳过指令。非法指令和缺页会打印诊断并停止当前 hart。
 
 当前执行流均位于内核，本章不实现 U-mode 栈切换、进程陷阱帧或嵌套中断。内核和处理函数只使用整数运算；浮点及向量上下文管理留到需要它们的执行环境中实现。
 
@@ -126,21 +106,10 @@ S-mode 处理 `scause = interrupt | 5`，无需把它当成软件中断。每次
 
 ## 自动测试与实测结果
 
-默认双核测试：
-
-```bash
-make test
-```
-
-完整验证 1、2、4、8 核：
+在 `lab3` 上，`make test` 跑双核测试。在后面的分支上用 `make test-lab3`。
 
 ```bash
 python3 tests/qemu_lab3.py --cpus 1 2 4 8
-```
-
-Lab 2 回归测试：
-
-```bash
 make test-lab2
 ```
 
@@ -189,5 +158,3 @@ LAB3 UART PASS received=1 external=1
 | `kernel/lab3_test.c`、`kernel/lab3_register_test.S` | 条件编译的内核测试 |
 | `tests/qemu_lab3.py` | 自动构建、QEMU 输入、结果校验和日志 |
 | `lab2/README.md` | 归档前序实验文档 |
-
-Lab 1 提供安全的多核启动、输出和锁，Lab 2 提供内存分配及设备映射，Lab 3 提供安全打断并恢复执行流的机制。这些功能为后续用户进程、系统调用和调度建立基础。

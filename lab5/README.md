@@ -1,17 +1,13 @@
 # Lab 5 · 用户态虚拟内存与系统调用
 
-本实验在 `lab4` 的单进程内核上继续实现，沿用 `proczero`、独立用户页表、trampoline 和系统调用 ABI。实验范围以课件和教师分支的五项任务为准。[Lab 5 课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-5.pdf) · [教师 Lab 5 分支](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/4a0f4b72b17968d1430f32e40d8bef202ae544f4)
+这一章让 `proczero` 能调整堆顶、在缺页时扩展栈，以及自己申请和解除映射。内核和用户程序传数据时，按用户页表逐页复制。[Lab 5 课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-5.pdf) · [教师 Lab 5 分支](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/4a0f4b72b17968d1430f32e40d8bef202ae544f4)
 
-设计与验收约定见 `design.yaml`、模块契约 和 [Lab 5 验收](../patches/lab5.yaml)。规格提交为 `929fbf8`，后续单独提交实现。AI 辅助编写代码、测试和文档。前序实验见 [Lab 0](../lab0/README.md)、[Lab 1](../lab1/README.md)、[Lab 2](../lab2/README.md)、[Lab 3](../lab3/README.md) 和 [Lab 4](../lab4/README.md)。
+规格先提交在 `929fbf8`。代码、测试和文档使用了 AI 辅助。[Lab 5 验收用例](../patches/lab5.yaml)
 
 ## 编译和验收
 
-在 WSL Ubuntu 中进入仓库，使用已有的 RISC-V 交叉工具链和 QEMU。
-
 ```bash
-cd /mnt/e/操作系统lab/2026-OS
 git switch lab5
-make
 make run
 ```
 
@@ -28,7 +24,7 @@ LAB5 mmap PASS
 LAB5 user PASS
 ```
 
-自动验收会从实际 U-mode 发出 `ecall`，也会在内核侧检查 256 个节点的多核并发申请和回收、用户页/页表页/节点耗尽的回滚、页表复制与销毁、非法栈缺页后仍可用的 UART 和时钟。
+测试从用户态发 `ecall`。内核侧另外测 256 个映射节点的并发申请、页表复制和销毁，以及资源用完时能否回收已经分配的页。非法栈访问后也会检查串口和计时是否还能工作。
 
 ```bash
 make test                     # 双核和非法栈访问
@@ -36,7 +32,7 @@ python3 tests/qemu_lab5.py     # 1、2、4、8 hart 和非法栈访问
 make test-vf2                 # 交叉编译并校验 VisionFive2 镜像
 ```
 
-QEMU 验收日志位于 `build/lab5-tests/`。其中测试镜像还会输出 `brk` 堆顶变化及 `mmap/munmap` 的地址和页数。历史回归目标为 `make test-lab2`、`make test-lab3` 和 `make test-lab4`。
+在 `lab5` 上用 `make test`，在后面的分支上用 `make test-lab5`。串口日志在 `build/lab5-tests/`，里面有每次 `brk` 的堆顶和映射操作的地址、页数。
 
 ## 系统调用与地址空间
 
@@ -50,7 +46,7 @@ QEMU 验收日志位于 `build/lab5-tests/`。其中测试镜像还会输出 `br
 | 用户栈 | `MMAP_END` 到 `TRAPFRAME` | 初始一页，有效 load/store 缺页补齐到目标页，再执行原指令 |
 | trapframe / trampoline | 低半区最高两页 | Supervisor 读写 / 读执行 |
 
-课件第 5 页使用空闲区链表示意分配和释放。教师 Lab 5 分支的验收契约要求链表记录**已分配**区间，本实现采用这一约定。相邻同权限区间合并，解除映射时先验证完整覆盖，再裁剪、拆分或删除节点。用户地址复制逐页检查 U 和 R/W 位，后续页面失败时允许保留已复制的前缀。
+按教师分支的验收约定，链表记的是已经分配的区间。相邻、权限相同的区间合并成一个节点。`munmap` 先确认请求范围里没有空洞，再裁剪、拆分或删除节点。复制用户地址时逐页查 U 和 R/W 位。如果到下一页才发现地址无效，前面已经复制的字节会留在缓冲区里。
 
 堆、栈和映射的资源不足路径回收临时数据页和页表页后返回失败。页表复制逐个遍历用户叶项，保留数据与访问权限，并给每个叶项分配独立物理页。销毁时回收用户叶页和各级页表页，trapframe 和 trampoline 由各自所有者管理。非法用户异常会记录 `scause/sepc/stval` 并将唯一进程标记为 `FAULTED`，该 hart 继续处理内核中断。
 
@@ -77,4 +73,4 @@ booti ${kernel_addr_r} - ${fdt_addr_r}
 
 两条 `load` 均成功后再执行 `booti`，核对 U-Boot 最终传给内核的 DTB 地址。串口以 115200 8N1 记录启动过程，核对 hart 1–4 的启动行、唯一 `proczero`、`LAB5 user PASS`、UART 回显和持续计时。需要在板上同时运行内核侧验收时，构建 `make PLATFORM=vf2 LAB5_TEST=1`，再加载该镜像。[U-Boot booti](https://docs.u-boot.org/en/latest/usage/cmd/booti.html)
 
-QEMU 测试与 VF2 镜像格式校验已通过。VisionFive 2 v1.3B 通过串口加载的 Lab 4/5 联合测试验证了四 hart、用户寄存器和中断，以及 `copyin/copyout`、`brk`、用户栈增长和 `mmap/munmap`。
+在 VisionFive 2 v1.3B 上从串口加载了 Lab 4/5 联合测试镜像。四个 hart 都启动了，用户寄存器、中断和内存相关用例也通过了。

@@ -1,37 +1,29 @@
-# Lab 4：第一个用户态进程的诞生
+# Lab 4 第一个用户进程
 
-本实验在自己已完成的 Lab 3 内核上创建唯一用户进程 `proczero`，实现独立用户页表、内核上下文切换、U/S 特权级切换和最小系统调用。默认用户程序连续调用两次 `hello()`，内核各输出一行 `proczero: hello world!` 并返回 0，随后用户程序留在 U-mode 循环，继续响应时钟和串口中断。
+内核创建一个用户进程 `proczero`，给它单独的页表和用户栈，再切到 U-mode。用户程序先调用两次 `hello()`，然后留在循环中。画面上既有两行问候，也能继续看到计时和串口回显。[教师 Lab 4 分支](https://github.com/2018wzh/ecnu-oslab-2026/tree/9f8411ec255ad83273bd44bb0055cc299196b06e)
 
-本实验对应课程 `../../ppt/lab-4.pptx`，并核对了[教师 Lab 4 分支](https://github.com/2018wzh/ecnu-oslab-2026/tree/9f8411ec255ad83273bd44bb0055cc299196b06e)的 README、用户 ABI 和汇编接口。保留个人仓库已有的 `kernel/` 布局，没有替换前三次实验的实现。平台仍为 QEMU virt + OpenSBI；未进行 VisionFive2 硬件验证。前序文档：[Lab 0](../lab0/README.md)、[Lab 1](../lab1/README.md)、[Lab 2](../lab2/README.md)、[Lab 3](../lab3/README.md)。
+## 规格
 
-## 规格与提交顺序
+按课件的 Spec Coding 要求，先交规格，再写实现。规格提交是 `2201db1`，依据课件和教师分支的 C、汇编接口整理。
 
-按照课件的 Spec Coding 要求，先完成并单独提交规格，再实现代码：
+- 平台和内存布局见 [design.yaml](../design.yaml)。
+- 函数接口和调用条件见 [modules](../modules)。
+- 本章的变更和测试用例见 [patches/lab4.yaml](../patches/lab4.yaml)。
 
-- `design.yaml`：平台、内存、机制、系统约束和本章范围。
-- `modules/`：进程、内存、用户陷阱、系统调用 ABI、构建与启动的函数前置条件、作用及后置状态。
-- `patches/lab4.yaml`：本章增量与验收场景。
-
-教师当前 Lab 4 分支没有提供 YAML 文件，因此这些规格依据课件和教师的 C/汇编接口补齐。规格提交为 `2201db1`，后续实现提交独立保留，所在分支为 `lab4`。AI 辅助完成规格、代码与自动测试；文档中的结果来自本地 WSL/QEMU 实测。
+规格、代码和自动测试有 AI 辅助。下面的输出来自 WSL 里运行的 QEMU。
 
 ## 编译与运行
 
-在现有 Ubuntu/WSL 中进入仓库：
+在 WSL 的仓库根目录运行。
 
 ```bash
-make
+git switch lab4
 make run
 ```
 
-Windows PowerShell 可直接运行：
+默认双核，QEMU 内存为 130 MiB。可通过 `CPUS` 改核数，退出时按 Ctrl+A、X。
 
-```powershell
-wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
-```
-
-默认双核；可使用 `make run CPUS=1`、`CPUS=4`、`CPUS=8`。QEMU 内存固定为 130 MiB。退出时依次按 Ctrl+A、X。
-
-正常启动的核心输出如下，hart 编号和输出顺序可能变化：
+一次双核启动的输出如下。
 
 ```text
 Lab 4: first user process and system calls.
@@ -44,7 +36,7 @@ timer: ticks=10 (~1 s)
 timer: ticks=20 (~2 s)
 ```
 
-键盘字符经 UART 中断回显，回车转换为换行。计时输出可能插入输入字符之间。`hello` 是用户通过 `ecall` 请求的内核服务，打印动作发生在内核。只有 OpenSBI 选定的主核创建并运行这个进程，从核保持内核 `wfi` 循环，继续处理本核时钟和外部中断。
+两行问候都是用户发出 `ecall` 后由内核打印的。`proczero` 跑在 OpenSBI 选中的主核上，从核在 `wfi` 等待中断。
 
 ## PCB 与虚拟地址空间
 
@@ -128,15 +120,9 @@ U-mode `ecall` 的 `scause=8`，`sepc` 指向该条固定 4 字节的指令，�
 
 正常构建只保存整数上下文，返回用户态时关闭 FS/VS，用户不得使用浮点或向量指令。未开启 SUM，也没有直接解引用用户指针。
 
-## 自动测试与实测结果
+## 测试记录
 
-默认双核 Lab 4 验收：
-
-```bash
-make test
-```
-
-完整测试和前序回归：
+在 `lab4` 上可以直接用 `make test` 跑双核。在后面的分支上用 `make test-lab4`。
 
 ```bash
 python3 tests/qemu_lab4.py --cpus 1 2 4 8
@@ -146,7 +132,7 @@ make test-lab2 CPUS=2
 
 也可使用 `make test-lab3 CPUS=2` 运行双核 Lab 3 回归。各测试使用独立 `BUILD` 目录，日志及 `results.json` 分别保存在 `build/lab4-tests/`、`build/lab3-tests/`、`build/tests/`，不覆盖常规 `build/kernel.elf`。
 
-2026-11-03，使用现有 WSL Ubuntu、RISC-V GCC 和 QEMU 实测：Lab 4 的 **原有 17 项**检查、Lab 3 的 **10 项**回归检查、Lab 2 双核的 **24 项**回归检查全部通过，合计 **51 项**。Lab 4 在 1、2、4、8 核下均通过正常启动和测试镜像验证；首轮实测包括非零主核（四核启动 hart 1、八核启动 hart 7、八核上下文测试 hart 2）。
+2026-11-03 在 QEMU 里跑完了 Lab 4 的 17 项检查、Lab 3 的 10 项检查和 Lab 2 双核的 24 项检查。Lab 4 的 1、2、4、8 核均通过。四核从 hart 1 启动、八核从 hart 7 启动时，也都跑完了用户程序。后续的四核上板记录见 [Lab 5](../lab5/README.md#visionfive2-上板验收)。
 
 Lab 4 的正常构建验证唯一进程、两次问候、重复 UART 中断回显和系统计时。`LAB4_TEST=1` 时额外启用专用用户镜像与内核检查：
 

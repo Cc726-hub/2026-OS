@@ -1,54 +1,26 @@
-# Lab 2：内存管理初步
+# Lab 2 内存管理初步
 
-在 Lab 1 的 OpenSBI 多核启动、UART、格式化输出和自旋锁基础上，本实验增加物理页管理与 Sv39 内核虚拟内存。实现位于个人仓库的 `lab2` 分支，使用 QEMU virt、130 MiB RAM，内核从 `0x80200000` 开始运行。
-
-实验要求参考[教师 Lab 2 指导书](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-2/README.md)和本地 Lab 2 课件。仓库延续自己的 `kernel/` 结构，内存接口与教师框架一致。Lab 1 文档归档到 [lab1/README.md](../lab1/README.md)，Lab 0 文档见 [lab0/README.md](../lab0/README.md)。
-
-## 完成内容
-
-- 两个带哨兵的单链表分别管理内核页和普通数据页，每页 4 KiB，两池分别加锁。
-- 前 1024 个可分配页属于内核池，其余属于普通数据池；分配时清零整页。
-- 检查释放地址的对齐、边界、所属池和重复释放；耗尽及非法操作触发 `panic`。
-- 实现 Sv39 三级页表查找、映射、权限更新、解除映射、页表打印。
-- 实现内核直接映射和每个 hart 的分页启用。
-- 独立测试入口验证多核并发、计数恢复、实际 MMU 翻译和页权限异常。
+这次加了两个 4 KiB 物理页池和一张共享的 Sv39 内核页表。QEMU virt 给 130 MiB RAM，内核从 `0x80200000` 启动。物理页分配器从内核末尾开始找可用内存。[Lab 2 指导书](https://github.com/2018wzh/ecnu-oslab-2026/blob/lab-2/README.md)
 
 ## 编译、运行和测试
 
-在已安装 RISC-V GCC、QEMU 和 Python 3 的 Linux / WSL 中，进入本仓库执行：
+在 WSL 的仓库根目录运行。
 
 ```bash
-make
+git switch lab2
 make run
 ```
 
-Windows PowerShell 可直接使用现有 WSL：
+默认双核，设 `CPUS=4` 可以跑四核。退出 QEMU 时按 Ctrl+A、X。
 
-```powershell
-wsl -d Ubuntu -- bash -lc 'cd /mnt/e/操作系统lab/2026-OS && make run'
-```
-
-退出 QEMU：按 Ctrl+A，松开后按 X。默认双核，可用 `make run CPUS=4` 改为四核，支持 1～8 核。内存设为 `130M`，与 `memlayout.h` 的静态配置一致。
-
-自动验证默认双核及全部异常用例：
+在 `lab2` 上，`make test` 跑双核和异常用例。在后面的分支上用 `make test-lab2`。
 
 ```bash
-make test
+python3 tests/qemu_lab2.py --cpus 1 2 4 8           # 全部用例
+python3 tests/qemu_lab2.py --cpus 2 --skip-negative # 双核正常路径
 ```
 
-完整验证 1、2、4、8 核及全部异常用例：
-
-```bash
-python3 tests/qemu_lab2.py --cpus 1 2 4 8
-```
-
-只执行双核正常功能测试：
-
-```bash
-python3 tests/qemu_lab2.py --cpus 2 --skip-negative
-```
-
-测试使用 `build/tests/` 下的独立构建，日志及汇总保存在该目录，不覆盖正常的 `build/kernel.elf`。手动查看重复释放诊断可执行 `make run LAB2_TEST=1 TEST_CASE=4 CPUS=1`；恢复正常启动使用 `make run LAB2_TEST=0 TEST_CASE=0`。构建配置变化会自动重编译，无需先清理。
+测试的镜像和日志在 `build/tests/`。要单独看重复释放的诊断，运行 `make run LAB2_TEST=1 TEST_CASE=4 CPUS=1`。
 
 ## 物理页管理
 
@@ -63,7 +35,7 @@ python3 tests/qemu_lab2.py --cpus 2 --skip-negative
 | `kernel_end` ～ `kernel_end + 1024 × 4096` | 内核页池，包括页表页 |
 | 内核池末尾 ～ `0x88200000` | 普通数据页池，排除设备树占用页 |
 
-QEMU 把启动设备树放在 RAM 中，启动地址以 OpenSBI 传入的 DTB 指针为准。分配器读取 DTB 头中的长度，保留覆盖它的页面，避免破坏后续实验需要的启动信息。因此普通池页数略少于整个区间的页数。这里仅保留启动 DTB，完整设备树保留表和动态硬件发现尚未实现。
+QEMU 把 DTB 放在 RAM 里，OpenSBI 把它的地址传给内核。分配器从 DTB 头读长度，跳过占到的页，所以普通池的页数比地址区间直接除以 4096 略少。
 
 每个空闲页的开头保存 `next` 指针，哨兵 `list_head` 位于常驻管理结构。申请时在池锁内摘除首节点、减少 `allocable`，解锁后清零已独占的页面。释放时在池锁内检查状态、填充调试数据、插入首节点并增加计数。链表申请/释放为 O(1)，整页清零另需处理 4096 字节。
 
@@ -114,7 +86,7 @@ uint32 pmem_available(bool kernel);   // 加锁读取当前空闲数量
 
 ## 测试设计与结果
 
-测试代码仅在 `LAB2_TEST=1` 时编译。实际使用现有 WSL Ubuntu、RISC-V GCC 10.5.0、QEMU 8.2.2 执行。2026-10-13 完整运行结果：**30 项全部通过**。
+2026-10-13 在 WSL 中用 RISC-V GCC 10.5.0、QEMU 8.2.2 跑了 30 项检查，全部通过。
 
 | 核数 | 正常启动 | 物理页、页表与多核测试 | 测试结束内核空闲页 | 测试结束普通空闲页 |
 | --- | --- | --- | --- | --- |
@@ -165,5 +137,3 @@ LAB2 TEST PASS cpus=2 kernel_free=925 user_free=31121
 | `kernel/entry.S`、`kernel/printf.c` | 早期异常及 panic 诊断 |
 | `kernel/lab2_test.c` | 条件编译的内核测试 |
 | `tests/qemu_lab2.py` | 构建、启动、自动校验及日志 |
-
-本次完成 Lab 2 的基础任务。buddy 分配器、内核堆和大页是教师列出的进阶目标，当前未实现。用户进程及用户页表运行环境将在后续实验接入；普通数据池的“用户”表示分配用途，当前还未建立 U-mode 隔离。

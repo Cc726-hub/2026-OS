@@ -1,27 +1,20 @@
 # Lab 6 · 进程调度与生命周期
 
-Lab 6 基于 Lab 5 的用户页表、内存分配器和系统调用框架，实现多进程调度、进程创建与退出、条件睡眠与唤醒。[课程课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-6.pptx) · [课程指导书](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/7effc11729eaeb2231d49f0cdcf41619da5e9ca4)
+从这一章开始，同一个 hart 可以轮流跑几个用户进程。进程可以 `fork` 出子进程，用 `wait` 等它退出，也可以睡眠等时钟或其他事件。[课程课件](https://gitee.com/christinaaa/ecnu-oslab-2026-task/blob/master/lab-ppt/拔尖班-lab-6.pptx) · [课程指导书](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/7effc11729eaeb2231d49f0cdcf41619da5e9ca4)
 
-规格提交为 `bfaa25e`。状态转换、锁顺序和失败行为见对应规格。[进程契约](../modules/proc.yaml) · [系统调用契约](../modules/syscall.yaml) · [验收规格](../patches/lab6.yaml)
-
-前序实验记录见 [Lab 4](../lab4/README.md) 和 [Lab 5](../lab5/README.md)。
+规格提交是 `bfaa25e`。先记下了进程状态怎么切换、调用时要持哪把锁，再按这些约定写测试。[进程](../modules/proc.yaml) · [系统调用](../modules/syscall.yaml) · [测试用例](../patches/lab6.yaml)
 
 ## 运行与验证
 
-在 Ubuntu/WSL 中进入仓库。
-
 ```bash
-cd /mnt/e/操作系统lab/2026-OS
 make run LAB7=0                # 默认双核，可使用 CPUS=1
 make test-lab6                 # 默认双核验收及首进程异常后的存活测试
 python3 tests/qemu_lab6.py --cpus 1 2 4 8
 ```
 
-在 QEMU 中依次按 Ctrl+A、X 退出。默认示例先通过 `getpid` 确认首进程 PID 为 1，再执行两次 `fork`。日志里的 `level-1!`、`level-2!` 和 `level-3!` 分别出现 1、2、4 次。各 hart 可同时输出，行的顺序随调度变化。随后示例检查父子进程的堆、栈和离散映射是否隔离，验证 `wait` 收到退出码 1234，并在子进程睡眠 30 tick 后回收它。结束时打印 `LAB6 PASS`。
+日志里的 `level-1!`、`level-2!` 和 `level-3!` 分别出现 1、2、4 次，对应首进程和两次 `fork`。行的顺序随调度变化。内存隔离用例里，父进程检查自己的堆、栈和映射，再核对 `wait` 返回的退出码 1234。睡眠用例另起一个子进程，等它睡满 30 tick 后退出。看到 `LAB6 PASS` 后按 Ctrl+A、X。
 
-测试构建还检查用户态及内核态时钟抢占、睡眠锁竞争、孤儿收养、用户访问异常、进程表满和物理页不足时的回滚。单核测试中的父进程在用户态或内核态忙等时，子进程只能通过时钟抢占获得执行机会。日志位于 `build/lab6-tests/`。
-
-历史回归目标为 `make test-lab2`、`make test-lab3`、`make test-lab4`、`make test-lab5`，各自使用旧实验的构建模式和 ABI。
+单核测试里，父进程分别在用户态和内核态忙等，观察时钟中断能否切到子进程。其他用例测了睡眠锁、孤儿收养、用户访问异常，以及进程槽或物理页用完时的返回路径。日志在 `build/lab6-tests/`。
 
 ## 调度与资源所有权
 

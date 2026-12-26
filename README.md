@@ -1,27 +1,28 @@
-# Lab 9 · 文件管理与全系统整合
+# 2026 操作系统实验
 
-内核从磁盘启动用户 ELF 程序，并通过文件描述符访问普通文件、目录和设备。首进程依次 fork、exec、wait，运行课程的四组测试。[Lab 9 指导书](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/8dc3abe1738c36574cb586e1437595d6ed21ab5c) · [Lab 8 实验记录](lab8/README.md)
+Lab 9 把四个测试程序放进了磁盘镜像。启动后，首进程用 `fork` 创建子进程，子进程用 `exec` 加载测试程序，首进程用 `wait` 检查退出码。[Lab 9 指导书](https://gitee.com/christinaaa/ecnu-oslab-2026-task/tree/8dc3abe1738c36574cb586e1437595d6ed21ab5c)
 
-## 在 WSL 中运行
+## 运行 Lab 9
+
+在 WSL 的仓库根目录执行。
 
 ```bash
-cd /mnt/e/操作系统lab/2026-OS
 make test
 make run
 ```
 
-`make test` 自动提供串口输入并保存日志。手动运行时，在 `INPUT:` 后输入任意一行，再在 `Q1:` 到 `Q4:` 后依次输入 `Hello`、`Guess who I am`、`How many free memory left`、`Good job`。看到 `LAB9 PASS` 后按 Ctrl+A，再按 X 退出 QEMU。单独运行某组时可用 `make run TEST_CASE=3`，编号范围为 1 到 4。
+`make test` 会自动往串口送输入，日志在 `build/lab9-tests/`。手动跑时，看到 `INPUT:` 就输一行文字。接下来四个问题依次输入 `Hello`、`Guess who I am`、`How many free memory left`、`Good job`。出现 `LAB9 PASS` 后按 Ctrl+A、X 退出。只跑第三组用 `make run TEST_CASE=3`。
 
-默认镜像为 `build/lab9-disk.img`。它包含 `ABCD.txt`、`abcd.txt` 和四个可执行文件，`/dev` 由内核启动时建立。改过测试程序后，用新路径启动以导入重新编译的 ELF，例如 `make run DISKIMG=build/lab9-fresh.img`。
+默认用 `build/lab9-disk.img`。生成镜像时会写入 `ABCD.txt`、`abcd.txt` 和四个 ELF，启动后内核再创建 `/dev`。改了测试程序后，换一个还不存在的镜像路径，例如 `make run DISKIMG=build/lab9-fresh.img`。
 
-## 实现
+## 实现笔记
 
-- 系统调用按课程 ABI 编号 1–22。每进程有 10 个描述符，全局有 128 个打开文件对象。`fork` 和 `dup` 共享打开文件对象，文件偏移和数据读写由 inode 的睡眠锁保护。回收子进程时先摘下文件和 cwd 引用，再释放自旋锁并关闭它们。[系统调用](kernel/file_syscall.c) · [打开文件表](kernel/file.c)
-- 绝对路径从根目录开始，相对路径从 cwd 开始。`print_cwd` 沿 `..` 回溯。硬链接共享 inode，空目录可以删除。最后一个名字删除后，磁盘块在最后一个引用释放时回收。`lseek` 将偏移限制在文件大小以内。`get_dentries` 按字节返回完整的有效目录项。[路径操作](kernel/path.c) · [目录项](kernel/dentry.c)
-- UART 的接收中断把输入提交到行缓冲，支持退格、Ctrl+U 和回车。设备主设备号决定读写操作和打开权限。`/dev/gpt0` 的内存统计从物理页分配器读取。[设备](kernel/device.c) · [控制台](kernel/console.c)
-- 内核链接脚本确定内核物理入口和各段位置，内嵌 initcode 链接在用户地址 `0x1000` 并限制为一页。磁盘中的 ELF 单独链接为 RX、R、RW 段，装载器按程序头映射，清零 BSS，并在 16 字节对齐的用户栈上构建 `argv`。新地址空间构造完成后一次性提交，`exec` 成功后继续使用原有的文件描述符和 cwd。[内核布局](kernel/kernel.ld) · [initcode](user/arch/riscv64/user.ld) · [ELF 布局](user/arch/riscv64/elf.ld) · [装载器](kernel/exec.c)
+- 系统调用编号为 1–22，每个进程有 10 个描述符，全局文件表有 128 项。`fork` 和 `dup` 共享同一个打开文件，读写和移动偏移都要拿 inode 的睡眠锁。`wait` 先摘下子进程的文件和 cwd 引用，松开自旋锁后再关闭文件，因为最后一次关闭可能要写盘。[系统调用](kernel/file_syscall.c) · [打开文件表](kernel/file.c)
+- 相对路径从 cwd 查起，`print_cwd` 则沿各级目录的 `..` 往回找。删掉最后一个硬链接后，已打开的描述符还能读文件，直到最后一个 inode 引用释放。`lseek` 把偏移限制在文件内，`get_dentries` 按字节返回完整的有效目录项。[路径操作](kernel/path.c) · [目录项](kernel/dentry.c)
+- 串口输入在行缓冲中处理退格和 Ctrl+U，回车后唤醒读者。设备的主设备号决定读写操作和打开权限。`/dev/gpt0` 回答内存问题时直接读取两个物理页池的空闲页数。[设备](kernel/device.c) · [控制台](kernel/console.c)
+- 内核按平台的物理入口链接，内嵌的 initcode 从用户地址 `0x1000` 开始，最多占一页。磁盘上的 ELF 按程序头映射 RX、R、RW 段，BSS 清零，`argv` 放在按 16 字节对齐的用户栈上。等页表和参数都准备好才替换旧地址空间。[内核布局](kernel/kernel.ld) · [initcode](user/arch/riscv64/user.ld) · [ELF 布局](user/arch/riscv64/elf.ld) · [装载器](kernel/exec.c)
 
-## 验收
+## 测试记录
 
 ```bash
 python3 tests/qemu_lab9.py --cpus 1 2 4 8
@@ -29,8 +30,14 @@ make test-lab8
 make test-vf2
 ```
 
-四组测试已在 QEMU 的 1、2、4、8 核配置通过。用例还覆盖了 32 个最大长度的 ELF 参数、装载失败回退、跨进程共享偏移、打开文件的延迟回收和描述符用尽。同一磁盘镜像重启后读回了 `ABC.txt` 的数据，inode 和数据位图核对一致。Lab 5–8 的回归测试也已通过。QEMU 串口日志位于 `build/lab9-tests/`。
+QEMU 的 1、2、4、8 核都跑完了四组测试。测试还会传入 32 个最长参数，尝试加载普通文本文件，检查父子进程共享偏移、删除后继续读文件，以及描述符用完时的返回值。用同一张镜像重启后，`ABC.txt` 还能读到上次的内容，两张位图也和重启前一致。
 
-`make test-vf2` 检查 ELF 入口、Image 头和 BSS。默认 Lab 9 镜像占 8232 个扇区。上板时根据实际 SD 卡可用范围设置 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS`。交叉编译产物位于 `target/vf2/kernel/kernel-vf2.bin`。[U-Boot 加载流程](lab5/README.md#visionfive2-上板验收)
+`make test-vf2` 检查 ELF 入口、Image 头和 BSS，内核镜像在 `target/vf2/kernel/kernel-vf2.bin`。默认磁盘镜像占 8232 个扇区。上板前按 SD 卡的可用范围设置 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS`。[U-Boot 加载流程](lab5/README.md#visionfive2-上板验收)
 
-VisionFive 2 v1.3B 已启动四个 hart 并跑完四组测试，串口打印 `LAB9 PASS`。镜像临时写入了经核对的未分区卡尾，LBA 为 112263168 到 112271399。临时验收镜像的 SBI 自动复位遇到 PMIC 读取错误，经断电重新插卡后返回 U-Boot。实验区的 4,214,784 字节全部恢复并逐字节读回校验，开发板已进入 Ubuntu 登录界面。本地串口记录位于 `build/vf2-lab9/board.log`。
+VisionFive 2 v1.3B 的四个 hart 都启动了，串口最后打印 `LAB9 PASS`。这次用的是 SD 卡尾部的空白扇区 112263168–112271399。试验结束时 SBI 复位报 PMIC 读取错误，断电重新插卡后进入 U-Boot，恢复了这 4,214,784 字节并逐字节读回核对。最后开发板回到 Ubuntu 登录提示符。串口记录在 `build/vf2-lab9/board.log`。
+
+## 前几次实验
+
+- [Lab 0 环境配置](lab0/README.md) · [Lab 1 机器启动](lab1/README.md) · [Lab 2 内存管理](lab2/README.md)
+- [Lab 3 中断与异常](lab3/README.md) · [Lab 4 首个用户进程](lab4/README.md) · [Lab 5 用户内存与系统调用](lab5/README.md)
+- [Lab 6 调度与进程管理](lab6/README.md) · [Lab 7 磁盘与块缓存](lab7/README.md) · [Lab 8 inode 与目录](lab8/README.md)
