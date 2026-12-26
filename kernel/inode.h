@@ -3,6 +3,7 @@
 
 #if LAB8
 #include "fs.h"
+#include <uapi/fs.h>
 
 #define N_INODE_CACHE 64
 
@@ -19,11 +20,6 @@ typedef struct inode {
     bool valid_info;
     bool retired;
 } inode_t;
-
-typedef struct dentry {
-    char name[MAXLEN_FILENAME];
-    uint32 inode_num;
-} dentry_t;
 
 /* Cache operations return unlocked references. Data and directory operations
    require a locked inode. Drop each reference with inode_put after unlocking. */
@@ -46,6 +42,16 @@ uint32 dentry_delete(inode_t *ip, const char *name);
 void dentry_print(inode_t *ip);
 inode_t *path_to_inode(const char *path);
 inode_t *path_to_parent_inode(const char *path, char *name);
+
+#if LAB9
+uint32 dentry_search_number(inode_t *ip, uint32 number, char *name);
+long dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool user);
+void path_init(void);
+int inode_to_path(inode_t *ip, char *path, size_t len);
+inode_t *path_create(const char *path, uint16_t type, uint16_t major, uint16_t minor);
+int path_link(const char *old_path, const char *new_path);
+int path_unlink(const char *path);
+#endif
 
 bool bitmap_inode_used(uint32 number);
 void lab8_test(void);

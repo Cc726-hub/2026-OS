@@ -5,6 +5,9 @@
 #include "inode.h"
 #include "printf.h"
 #include "string.h"
+#if LAB9
+#include "file.h"
+#endif
 
 struct superblock sb;
 
@@ -66,6 +69,12 @@ fs_init(void)
     inode_put(root);
 #if LAB8_TEST
     lab8_test();
+#endif
+#if LAB9
+    path_init();
+    file_init();
+    if (device_init())
+        panic("fs: cannot initialize /dev");
 #endif
 #endif
 }

@@ -20,7 +20,7 @@ user_trap(void)
     if (cause == 8) {
         syscall_args_t call = arch_syscall_decode(&p->frame->regs);
 #if LAB6
-        /* fork copies this PC. Nested kernel interrupts use kernel_vector. */
+        /* Fork copies the advanced PC. Exec can replace the whole frame. */
         p->frame->regs.epc += 4;
         intr_on();
         long result = syscall_dispatch(p, &call);

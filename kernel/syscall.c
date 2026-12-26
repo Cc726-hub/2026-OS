@@ -39,10 +39,11 @@ sys_copyout(proc_t *p, const uint64 *args)
     static const int values[COPY_ITEMS] = {1, 2, 3, 4, 5};
     return uvm_copyout(p->pgtbl, args[0], values, sizeof(values)) ? -1 : COPY_ITEMS;
 }
-#else
+#elif !LAB9
 enum { PRINT_MAX = 128 };
 #endif
 
+#if !LAB9
 static long
 sys_print(proc_t *p, const uint64 *args)
 {
@@ -52,6 +53,7 @@ sys_print(proc_t *p, const uint64 *args)
     printf(LAB6 ? "%s" : "%s\n", buffer);
     return 0;
 }
+#endif
 
 static long
 sys_brk(proc_t *p, const uint64 *args)
@@ -87,7 +89,7 @@ sys_mmap(proc_t *p, const uint64 *args)
     if (begin)
         printf("mmap: begin=%p pages=%d\n", (void *)begin, (int)npages);
 #endif
-    return (long)begin;
+    return LAB9 && !begin ? -1 : (long)begin;
 }
 
 static long
@@ -103,6 +105,7 @@ sys_munmap(proc_t *p, const uint64 *args)
 }
 
 #if LAB6
+#if !LAB9
 static long
 sys_print_int(proc_t *p, const uint64 *args)
 {
@@ -110,6 +113,7 @@ sys_print_int(proc_t *p, const uint64 *args)
     printf("%d", (int)args[0]);
     return 0;
 }
+#endif
 
 static long
 sys_getpid(proc_t *p, const uint64 *args)
@@ -151,7 +155,7 @@ sys_sleep(proc_t *p, const uint64 *args)
 }
 #endif
 
-#if LAB7
+#if LAB7 && !LAB9
 static long
 disk_syscall(proc_t *p, const syscall_args_t *call)
 {
@@ -178,7 +182,9 @@ syscall_dispatch(proc_t *p, const syscall_args_t *call)
 {
     static long (*const handlers[])(proc_t *, const uint64 *) = {
 #if LAB6
+#if !LAB9
         [SYS_print_int] = sys_print_int,
+#endif
         [SYS_getpid] = sys_getpid,
         [SYS_fork] = sys_fork,
         [SYS_wait] = sys_wait,
@@ -196,15 +202,37 @@ syscall_dispatch(proc_t *p, const syscall_args_t *call)
         [SYS_BRK] = sys_brk,
         [SYS_MMAP] = sys_mmap,
         [SYS_MUNMAP] = sys_munmap,
+#if LAB9
+        [SYS_exec] = sys_exec,
+        [SYS_open] = sys_open,
+        [SYS_close] = sys_close,
+        [SYS_read] = sys_read,
+        [SYS_write] = sys_write,
+        [SYS_lseek] = sys_lseek,
+        [SYS_dup] = sys_dup,
+        [SYS_fstat] = sys_fstat,
+        [SYS_get_dentries] = sys_get_dentries,
+        [SYS_mkdir] = sys_mkdir,
+        [SYS_chdir] = sys_chdir,
+        [SYS_print_cwd] = sys_print_cwd,
+        [SYS_link] = sys_link,
+        [SYS_unlink] = sys_unlink,
+#else
         [SYS_PRINT] = sys_print,
+#endif
     };
     uint64 number = call->number;
-#if LAB7
+#if LAB7 && !LAB9
     if (number >= SYS_alloc_block && number <= SYS_flush_buffer)
         return disk_syscall(p, call);
 #endif
-    if (number >= sizeof(handlers) / sizeof(handlers[0]) || !handlers[number])
+    if (number >= sizeof(handlers) / sizeof(handlers[0]) || !handlers[number]) {
+#if LAB9
+        panic("syscall: unknown number");
+#else
         return E_NOSYS;
+#endif
+    }
     return handlers[number](p, call->args);
 }
 

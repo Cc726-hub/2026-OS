@@ -1,5 +1,6 @@
 #include <stdarg.h>
 
+#include "console.h"
 #include "printf.h"
 #include "spinlock.h"
 #include "types.h"
@@ -21,6 +22,20 @@ print_character(int c)
     }
     uartputc_sync(c);
 }
+
+#if LAB9
+void
+console_output(const char *data, uint32 len, bool error)
+{
+    acquire(&printer.lock);
+    if (error)
+        for (const char *p = "ERROR: "; *p; p++)
+            print_character(*p);
+    for (uint32 i = 0; i < len; i++)
+        print_character(data[i]);
+    release(&printer.lock);
+}
+#endif
 
 static void
 print_integer(int64 value, uint32 base, int is_signed)

@@ -26,8 +26,16 @@ _Static_assert(sizeof(user_frame_t) == 304, "user frame size");
 
 #define N_PROC 32
 
+#if LAB9
+#include <uapi/fs.h>
+typedef struct proc_files {
+    struct file *fd[FS_FD_LIMIT];
+    struct inode *cwd;
+} proc_files_t;
+#endif
+
 #if LAB6
-typedef enum { UNUSED, RUNNABLE, RUNNING, SLEEPING, ZOMBIE } proc_state_t;
+typedef enum { UNUSED, RUNNABLE, RUNNING, SLEEPING, ZOMBIE, REAPING } proc_state_t;
 #else
 typedef enum { UNUSED, RUNNING, FAULTED } proc_state_t;
 #endif
@@ -48,6 +56,10 @@ typedef struct proc {
 #if LAB7
     struct buffer *disk_buffers;
 #endif
+#if LAB9
+    uint64 heap_base;
+    proc_files_t files;
+#endif
     uint64 kstack;
     context_t context;
 } proc_t;
@@ -64,6 +76,13 @@ void proc_exit(int code) __attribute__((noreturn));
 #else
 extern proc_t proczero;
 void set_current(proc_t *p);
+#endif
+#if LAB9
+void proc_files_init(proc_files_t *files);
+void proc_files_clone(proc_files_t *dst, const proc_files_t *src);
+void proc_files_release(proc_files_t *files);
+void proc_release_vm(pgtbl_t root, user_frame_t *frame, mmap_region_t *mmap);
+int proc_exec(proc_t *p, const char *path, const char *const argv[], unsigned argc);
 #endif
 pgtbl_t proc_pgtbl_init(uint64 frame_pa);
 void proc_make_first(void);

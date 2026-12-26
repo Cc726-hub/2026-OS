@@ -101,7 +101,12 @@ uvm_alloc_pages(pgtbl_t root, uint64 begin, uint64 end, uint64 perm)
 int
 uvm_brk(proc_t *p, uint64 top)
 {
-    if (top < USER_HEAP_BASE || top > MMAP_BEGIN)
+#if LAB9
+    uint64 base = p->heap_base;
+#else
+    uint64 base = USER_HEAP_BASE;
+#endif
+    if (top < base || top > MMAP_BEGIN)
         return -1;
     uint64 old = PAGE_UP(p->heap_top);
     uint64 end = PAGE_UP(top);

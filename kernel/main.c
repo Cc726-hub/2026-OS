@@ -26,7 +26,9 @@ main(void)
         printfinit();
 
         printf("\nHello, OS!\n");
-#if LAB8
+#if LAB9
+        printf("Lab 9: files, devices, and ELF programs.\n");
+#elif LAB8
         printf("Lab 8: inodes, directories, and paths.\n");
 #elif LAB7
         printf("Lab 7: disk management.\n");

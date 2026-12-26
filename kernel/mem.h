@@ -40,6 +40,7 @@ void *pmem_try_alloc(bool kernel);
 void *pmem_alloc(bool kernel);
 void pmem_free(uint64 pa, bool kernel);
 uint32 pmem_available(bool kernel);
+void pmem_stat(uint32 *kernel, uint32 *user);
 pte_t *vm_getpte(pgtbl_t root, uint64 va, bool alloc);
 bool vm_try_mappage(pgtbl_t root, uint64 va, uint64 pa, uint64 perm);
 void vm_mappages(pgtbl_t root, uint64 va, uint64 pa, uint64 len, uint64 perm);

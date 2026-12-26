@@ -1,4 +1,5 @@
 #include "disk.h"
+#include "console.h"
 #include "memlayout.h"
 #include "plic.h"
 #include "printf.h"
@@ -14,6 +15,9 @@ static uint64 external_count;
 void
 trap_kernel_init(void)
 {
+#if LAB9
+    console_init();
+#endif
     plic_init();
     timer_init();
 }

@@ -153,3 +153,10 @@ pmem_available(bool kernel)
     release(&region->lk);
     return count;
 }
+
+void
+pmem_stat(uint32 *kernel, uint32 *user)
+{
+    *kernel = pmem_available(true);
+    *user = pmem_available(false);
+}

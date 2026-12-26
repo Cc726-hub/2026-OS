@@ -1,4 +1,5 @@
 #include "types.h"
+#include "console.h"
 #include "uart.h"
 #include "memlayout.h"
 #include "printf.h"
@@ -96,11 +97,15 @@ uart_intr(void)
     /* Drain the FIFO before completing this level-triggered PLIC request. */
     while ((c = uartgetc()) >= 0) {
         __atomic_add_fetch(&received, 1, __ATOMIC_RELAXED);
+#if LAB9
+        console_input(c);
+#else
         /* printf's lock also protects echo against output from other harts. */
         if (c == '\b' || c == 127)
             printf("\b \b");
         else
             printf("%c", c == '\r' ? '\n' : c);
+#endif
     }
 }
 

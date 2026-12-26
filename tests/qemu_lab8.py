@@ -17,7 +17,7 @@ def build(cpus, case):
     directory = AUDIT / f"cpu-{cpus}" / f"case-{case}"
     directory.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        ["make", "-j4", "PLATFORM=qemu", "LAB8=1", "LAB8_TEST=1", "N_BUFFER=8",
+        ["make", "-j4", "PLATFORM=qemu", "LAB9=0", "LAB8=1", "LAB8_TEST=1", "N_BUFFER=8",
          f"CPUS={cpus}", f"TEST_CASE={case}", f"BUILD={directory.relative_to(ROOT)}"],
         cwd=ROOT, capture_output=True, text=True)
     (directory / "build.log").write_text(result.stdout + result.stderr)

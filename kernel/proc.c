@@ -49,6 +49,9 @@ load_first_image(proc_t *p)
         panic("proc_make_first: image mapping");
     memcpy((void *)PTE_TO_PA(*image_pte), user_image_start, size);
     p->heap_top = USER_HEAP_BASE;
+#if LAB9
+    p->heap_base = USER_HEAP_BASE;
+#endif
     p->ustack_npage = stack_pages;
     p->mmap = 0;
     p->frame->regs.epc = USER_ENTRY;
@@ -126,28 +129,45 @@ proc_return(void)
     if (p == proczero) {
         intr_on();
         fs_init();
+#if LAB9
+        proc_files_init(&p->files);
+#endif
     }
 #endif
     enter_user();
 }
 
-/* The caller holds p->lock and the process is off CPU. */
+#if !LAB9
+static void
+#else
+void
+#endif
+proc_release_vm(pgtbl_t root, user_frame_t *frame, mmap_region_t *mmap)
+{
+    while (mmap) {
+        mmap_region_t *next = mmap->next;
+        mmap_region_free(mmap);
+        mmap = next;
+    }
+    if (root)
+        uvm_destroy_pgtbl(root);
+    if (frame)
+        pmem_free((uint64)frame, true);
+}
+
+/* The caller holds p->lock with the process off CPU and files detached. */
 static void
 proc_free(proc_t *p)
 {
-    while (p->mmap) {
-        mmap_region_t *node = p->mmap;
-        p->mmap = node->next;
-        mmap_region_free(node);
-    }
-    if (p->pgtbl)
-        uvm_destroy_pgtbl(p->pgtbl);
-    if (p->frame)
-        pmem_free((uint64)p->frame, true);
+    proc_release_vm(p->pgtbl, p->frame, p->mmap);
+    p->mmap = 0;
     p->pgtbl = 0;
     p->frame = 0;
     p->pid = 0;
     p->heap_top = 0;
+#if LAB9
+    p->heap_base = 0;
+#endif
     p->ustack_npage = 0;
     p->exit_code = 0;
     p->sleep_space = 0;
@@ -314,6 +334,10 @@ proc_fork(void)
         return -1;
     }
     child->heap_top = parent->heap_top;
+#if LAB9
+    child->heap_base = parent->heap_base;
+    proc_files_clone(&child->files, &parent->files);
+#endif
     child->ustack_npage = parent->ustack_npage;
     child->frame->regs = parent->frame->regs;
     child->frame->regs.x[10] = 0;
@@ -336,6 +360,10 @@ proc_exit(int code)
     proc_t *p = myproc();
 #if LAB7
     fs_release_buffers(p);
+#endif
+#if LAB9
+    if (p == proczero)
+        proc_files_release(&p->files);
 #endif
     acquire(&wait_lock);
     bool adopted = false;
@@ -378,7 +406,21 @@ proc_wait(uint64 status)
                     pid = -1;
                 } else {
                     child->parent = 0;
+#if LAB9
+                    /* The slot stays reserved while the last close can sleep for I/O. */
+                    child->state = REAPING;
+                    proc_files_t files = child->files;
+                    child->files = (proc_files_t){0};
+                    release(&child->lock);
+                    release(&wait_lock);
+                    proc_files_release(&files);
+                    acquire(&child->lock);
                     proc_free(child);
+                    release(&child->lock);
+                    return pid;
+#else
+                    proc_free(child);
+#endif
                 }
                 release(&child->lock);
                 release(&wait_lock);

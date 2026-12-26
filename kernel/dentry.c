@@ -149,6 +149,67 @@ dentry_print(inode_t *ip)
     buffer_put(buf);
 }
 
+#if LAB9
+uint32
+dentry_search_number(inode_t *ip, uint32 number, char *name)
+{
+    if (!is_directory(ip) || number >= sb.total_inodes)
+        return INVALID_INODE_NUM;
+    struct buffer *buf = directory_buffer(ip);
+    if (!buf)
+        return INVALID_INODE_NUM;
+    uint32 found = INVALID_INODE_NUM;
+    for (uint32 offset = 0; offset < BLOCK_SIZE; offset += DISK_DENTRY_SIZE) {
+        const uint8 *slot = buf->data + offset;
+        if (!slot[0] || slot[MAXLEN_FILENAME - 1] ||
+            name_matches(slot, ".", 1) || name_matches(slot, "..", 2) ||
+            fs_load32(slot + MAXLEN_FILENAME) != number)
+            continue;
+        memcpy(name, slot, MAXLEN_FILENAME);
+        found = offset;
+        break;
+    }
+    buffer_put(buf);
+    return found;
+}
+
+long
+dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool user)
+{
+    if (!is_directory(ip))
+        return -1;
+    if (len < sizeof(dentry_t) || !ip->disk_info.size)
+        return 0;
+    struct buffer *buf = directory_buffer(ip);
+    if (!buf)
+        return -1;
+
+    long done = 0;
+    pgtbl_t root = user ? myproc()->pgtbl : 0;
+    for (unsigned offset = 0; offset < BLOCK_SIZE && len - done >= (long)sizeof(dentry_t);
+         offset += DISK_DENTRY_SIZE) {
+        const uint8 *slot = buf->data + offset;
+        uint32 number = fs_load32(slot + MAXLEN_FILENAME);
+        if (!slot[0] || slot[MAXLEN_FILENAME - 1] || number >= sb.total_inodes)
+            continue;
+        dentry_t entry = {.inode_num = number};
+        memcpy(entry.name, slot, sizeof(entry.name));
+        if (user) {
+            if (uvm_copyout(root, dst + done, &entry, sizeof(entry))) {
+                if (!done)
+                    done = -1;
+                break;
+            }
+        } else {
+            memcpy((void *)(dst + done), &entry, sizeof(entry));
+        }
+        done += sizeof(entry);
+    }
+    buffer_put(buf);
+    return done;
+}
+#endif
+
 static const char *
 get_element(const char *path, char *name)
 {
@@ -170,14 +231,32 @@ get_element(const char *path, char *name)
 static inode_t *
 resolve_path(const char *path, char *name, bool parent)
 {
-    if (!path || *path != '/')
+    if (!path || !*path)
         return 0;
-    inode_t *ip = inode_get(ROOT_INODE);
+    inode_t *ip;
+    if (*path == '/') {
+        ip = inode_get(ROOT_INODE);
+    } else {
+#if LAB9
+        inode_t *cwd = myproc()->files.cwd;
+        ip = cwd ? inode_dup(cwd) : 0;
+#else
+        return 0;
+#endif
+    }
     while (ip) {
         path = get_element(path, name);
         if (!path || !*name)
             break;
         inode_lock(ip);
+#if LAB9
+        /* A detached cwd has no live parent entry to follow. */
+        if (!ip->disk_info.nlink) {
+            inode_unlock(ip);
+            inode_put(ip);
+            return 0;
+        }
+#endif
         if (parent && !*path) {
             bool directory = is_directory(ip);
             inode_unlock(ip);
@@ -191,8 +270,20 @@ resolve_path(const char *path, char *name, bool parent)
         inode_unlock(ip);
         inode_put(ip);
         ip = next;
-        if (!*path)
+        if (!*path) {
+#if LAB9
+            if (ip && path[-1] == '/') {
+                inode_lock(ip);
+                bool directory = is_directory(ip);
+                inode_unlock(ip);
+                if (!directory) {
+                    inode_put(ip);
+                    return 0;
+                }
+            }
+#endif
             return ip;
+        }
     }
     if (path && !parent)
         return ip;

@@ -22,4 +22,15 @@ munmap(unsigned long begin, unsigned long length)
     return syscall6(SYS_MUNMAP, begin, length, 0, 0, 0, 0);
 }
 
-long print(const char *text) { return syscall6(SYS_PRINT, (long)text, 0, 0, 0, 0, 0); }
+long
+print(const char *text)
+{
+#if LAB9
+    unsigned long len = 0;
+    while (text[len])
+        len++;
+    return syscall(SYS_write, 1, len, text);
+#else
+    return syscall6(SYS_PRINT, (long)text, 0, 0, 0, 0, 0);
+#endif
+}
