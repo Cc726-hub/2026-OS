@@ -29,6 +29,8 @@ make test-lab8
 make test-vf2
 ```
 
-四组测试已在 QEMU 的 1、2、4、8 核配置通过。用例还覆盖了 32 个最大长度的 ELF 参数、装载失败回退、跨进程共享偏移、打开文件的延迟回收和描述符用尽。同一磁盘镜像重启后读回了 `ABC.txt` 的数据，inode 和数据位图核对一致。串口日志位于 `build/lab9-tests/`。
+四组测试已在 QEMU 的 1、2、4、8 核配置通过。用例还覆盖了 32 个最大长度的 ELF 参数、装载失败回退、跨进程共享偏移、打开文件的延迟回收和描述符用尽。同一磁盘镜像重启后读回了 `ABC.txt` 的数据，inode 和数据位图核对一致。Lab 5–8 的回归测试也已通过。QEMU 串口日志位于 `build/lab9-tests/`。
 
 `make test-vf2` 检查 ELF 入口、Image 头和 BSS。默认 Lab 9 镜像占 8232 个扇区。上板时根据实际 SD 卡可用范围设置 `VF2_DISK_LBA` 和 `VF2_DISK_SECTORS`。交叉编译产物位于 `target/vf2/kernel/kernel-vf2.bin`。[U-Boot 加载流程](lab5/README.md#visionfive2-上板验收)
+
+VisionFive 2 v1.3B 已启动四个 hart 并跑完四组测试，串口打印 `LAB9 PASS`。镜像临时写入了经核对的未分区卡尾，LBA 为 112263168 到 112271399。临时验收镜像的 SBI 自动复位遇到 PMIC 读取错误，经断电重新插卡后返回 U-Boot。实验区的 4,214,784 字节全部恢复并逐字节读回校验，开发板已进入 Ubuntu 登录界面。本地串口记录位于 `build/vf2-lab9/board.log`。
